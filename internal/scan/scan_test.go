@@ -1,0 +1,110 @@
+package scan
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// buildTree creates a small fixture tree:
+//
+//	root/
+//	  a.txt
+//	  bad.pdf            (corrupt)
+//	  .hidden.txt
+//	  .secrets/deep.txt
+//	  sub1/b.txt
+//	  sub1/nested/c.jpg
+//	  sub2/old.doc       (legacy: pages unknown)
+func buildTree(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	files := map[string]string{
+		"a.txt":             "hello",
+		"bad.pdf":           "not a pdf",
+		".hidden.txt":       "x",
+		".secrets/deep.txt": "x",
+		"sub1/b.txt":        "world",
+		"sub1/nested/c.jpg": "fake image bytes",
+		"sub2/old.doc":      "legacy office",
+	}
+	for rel, content := range files {
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func typeStats(sum *Summary, label string) *TypeStats {
+	for i := range sum.Types {
+		if sum.Types[i].Label == label {
+			return &sum.Types[i]
+		}
+	}
+	return nil
+}
+
+func TestRun(t *testing.T) {
+	root := buildTree(t)
+	sum, err := Run(root, Options{ByDir: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if sum.Documents != 5 {
+		t.Errorf("documents = %d, want 5 (hidden files excluded)", sum.Documents)
+	}
+	if sum.Folders != 3 {
+		t.Errorf("folders = %d, want 3 (sub1, sub1/nested, sub2; .secrets excluded)", sum.Folders)
+	}
+	// Only c.jpg contributes a known page; bad.pdf errors and old.doc is unknown.
+	if sum.Pages != 1 {
+		t.Errorf("pages = %d, want 1", sum.Pages)
+	}
+	if sum.UnknownPages != 2 {
+		t.Errorf("unknownPages = %d, want 2 (bad.pdf, old.doc)", sum.UnknownPages)
+	}
+	if len(sum.Errors) != 1 {
+		t.Errorf("errors = %v, want exactly the corrupt pdf", sum.Errors)
+	}
+
+	if ts := typeStats(sum, "Text"); ts == nil || ts.Files != 2 {
+		t.Errorf("Text stats = %+v, want 2 files", ts)
+	}
+	if ts := typeStats(sum, "PDF"); ts == nil || ts.Files != 1 || ts.UnknownPages != 1 {
+		t.Errorf("PDF stats = %+v, want 1 file with unknown pages", ts)
+	}
+
+	dirs := map[string]DirStats{}
+	for _, d := range sum.Dirs {
+		dirs[d.Name] = d
+	}
+	if d := dirs["(root)"]; d.Files != 2 {
+		t.Errorf("(root) files = %d, want 2", d.Files)
+	}
+	if d := dirs["sub1"]; d.Files != 2 || d.Pages != 1 {
+		t.Errorf("sub1 = %+v, want 2 files 1 page", d)
+	}
+	if d := dirs["sub2"]; d.Files != 1 || d.UnknownPages != 1 {
+		t.Errorf("sub2 = %+v, want 1 file with unknown pages", d)
+	}
+}
+
+func TestRunHidden(t *testing.T) {
+	root := buildTree(t)
+	sum, err := Run(root, Options{Hidden: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Documents != 7 {
+		t.Errorf("documents = %d, want 7 with hidden included", sum.Documents)
+	}
+	if sum.Folders != 4 {
+		t.Errorf("folders = %d, want 4 with .secrets included", sum.Folders)
+	}
+}
