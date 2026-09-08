@@ -1,0 +1,32 @@
+version: 2
+project_name: dirstat
+
+builds:
+  - main: ./cmd/dirstat
+    binary: dirstat
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  # Version-less asset names so install.sh can always fetch
+  # releases/latest/download/dirstat_<os>_<arch>.tar.gz
+  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: checksums.txt
+
+release:
+  draft: false

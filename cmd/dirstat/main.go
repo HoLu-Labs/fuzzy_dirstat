@@ -12,16 +12,25 @@ import (
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/scan"
 )
 
+// version is overridden at release time via -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
 	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")
 	verbose := flag.Bool("v", false, "list files that failed page counting")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: dirstat [flags] <path>\n\nFlags:\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("dirstat %s\n", version)
+		return
+	}
 
 	if flag.NArg() != 1 {
 		flag.Usage()

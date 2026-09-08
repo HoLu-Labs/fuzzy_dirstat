@@ -43,61 +43,50 @@ telemetry.
 
 ## Installation
 
-Requires [Go](https://go.dev/dl/) 1.25 or newer on all platforms.
+Prebuilt binaries are published for macOS, Linux, and Windows (amd64 and
+arm64). No Go toolchain needed.
 
 ### macOS / Linux
 
 ```sh
-git clone https://github.com/HoLu-Labs/fuzzy_dirstat.git
-cd fuzzy_dirstat
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/HoLu-Labs/fuzzy_dirstat/main/install.sh | sh
 ```
 
-This builds the binary and installs it to `/usr/local/bin/dirstat` (it uses
-`sudo` only if that directory isn't writable). Alternatively, install straight
-from GitHub without cloning:
+This downloads the latest release for your platform and installs it to
+`/usr/local/bin/dirstat` (it uses `sudo` only if that directory isn't
+writable). To install somewhere else:
 
 ```sh
-go install github.com/HoLu-Labs/fuzzy_dirstat/cmd/dirstat@latest
-```
-
-`go install` places the binary in `$(go env GOPATH)/bin` (usually `~/go/bin`).
-Make sure that directory is on your `PATH`:
-
-```sh
-export PATH="$HOME/go/bin:$PATH"   # add to ~/.zshrc or ~/.bashrc
+curl -fsSL https://raw.githubusercontent.com/HoLu-Labs/fuzzy_dirstat/main/install.sh | DIRSTAT_INSTALL_DIR=~/bin sh
 ```
 
 ### Windows
 
-In PowerShell:
+Download `dirstat_windows_amd64.zip` (or `arm64`) from the
+[latest release](https://github.com/HoLu-Labs/fuzzy_dirstat/releases/latest),
+unzip it, and place `dirstat.exe` anywhere on your `PATH`. Then run it from
+PowerShell or cmd:
 
 ```powershell
+dirstat C:\path\to\documents
+```
+
+### With Go (any platform)
+
+If you have [Go](https://go.dev/dl/) 1.25+ installed:
+
+```sh
 go install github.com/HoLu-Labs/fuzzy_dirstat/cmd/dirstat@latest
 ```
 
-The binary lands in `%USERPROFILE%\go\bin\dirstat.exe`. If that folder isn't
-on your `PATH` yet, add it:
-
-```powershell
-[Environment]::SetEnvironmentVariable("Path", $env:Path + ";$env:USERPROFILE\go\bin", "User")
-```
-
-(then open a new terminal). Or build from a clone:
-
-```powershell
-git clone https://github.com/HoLu-Labs/fuzzy_dirstat.git
-cd fuzzy_dirstat
-go build -o dirstat.exe .\cmd\dirstat
-```
-
-and place `dirstat.exe` anywhere on your `PATH`.
+The binary lands in `$(go env GOPATH)/bin` (usually `~/go/bin`; on Windows
+`%USERPROFILE%\go\bin`) - make sure that directory is on your `PATH`.
 
 ### Verify
 
 ```
-$ dirstat --help
-Usage: dirstat [flags] <path>
+$ dirstat --version
+dirstat 0.1.0
 ```
 
 ## Usage
@@ -109,6 +98,7 @@ Flags:
   --json     emit JSON instead of a table (for scripting)
   --by-dir   also print a rollup per immediate subdirectory
   --hidden   include dotfiles and dot-directories (skipped by default)
+  --version  print version and exit
   -v         list files that failed page counting
 ```
 
@@ -194,6 +184,10 @@ go build -o dirstat ./cmd/dirstat
 Layout: `cmd/dirstat` is the CLI (flags and rendering), `internal/scan` walks
 the tree and aggregates, `internal/pages` classifies files and counts pages
 per format. The only external dependency is pdfcpu, used for PDF parsing.
+
+Releases are cut by pushing a version tag (`git tag v0.2.0 && git push origin
+v0.2.0`); GitHub Actions builds the binaries for every platform with
+GoReleaser and publishes them on the release.
 
 ## License
 
