@@ -28,7 +28,7 @@ type Progress struct {
 }
 
 func (p *Progress) Snapshot() (found, processed int64, discoveryComplete bool) {
-	// Read in reverse publication order so processed never exceeds found.
+	// The inventory total is an estimate if the directory changes during processing.
 	discoveryComplete = p.walked.Load()
 	processed = p.processed.Load()
 	found = p.found.Load()
@@ -88,8 +88,26 @@ type outcome struct {
 	err error
 }
 
-func isHidden(name string) bool {
-	return strings.HasPrefix(name, ".")
+// walkEntries applies identical inclusion rules for inventory and processing.
+func walkEntries(root string, hidden bool, visit fs.WalkDirFunc) {
+	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return visit(path, d, err)
+		}
+		if path == root {
+			return nil
+		}
+		if !hidden && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || d.Type().IsRegular() {
+			return visit(path, d, nil)
+		}
+		return nil
+	})
 }
 
 // Run scans root recursively and returns aggregated statistics.
@@ -99,6 +117,17 @@ func Run(root string, opts Options) (*Summary, error) {
 	sum := &Summary{Root: root}
 	byType := map[string]*TypeStats{}
 	byDir := map[string]*DirStats{}
+
+	// Count directory entries without opening files or retaining their paths.
+	if p := opts.Progress; p != nil {
+		walkEntries(root, opts.Hidden, func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				p.found.Add(1)
+			}
+			return nil
+		})
+		p.walked.Store(true)
+	}
 
 	jobs := make(chan job, 256)
 	outcomes := make(chan outcome, 256)
@@ -170,25 +199,13 @@ func Run(root string, opts Options) (*Summary, error) {
 	}()
 
 	walkErrs := []FileError{}
-	filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	walkEntries(root, opts.Hidden, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			walkErrs = append(walkErrs, FileError{Path: path, Err: err.Error()})
 			return nil
 		}
-		if path == root {
-			return nil
-		}
-		if !opts.Hidden && isHidden(d.Name()) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
 		if d.IsDir() {
 			sum.Folders++
-			return nil
-		}
-		if !d.Type().IsRegular() {
 			return nil
 		}
 		info, err := d.Info()
@@ -202,15 +219,9 @@ func Run(root string, opts Options) (*Summary, error) {
 			topDir = rel[:i]
 		}
 		label, kind := pages.Classify(path)
-		if opts.Progress != nil {
-			opts.Progress.found.Add(1)
-		}
 		jobs <- job{path: path, topDir: topDir, size: info.Size(), label: label, kind: kind}
 		return nil
 	})
-	if opts.Progress != nil {
-		opts.Progress.walked.Store(true)
-	}
 	close(jobs)
 	workers.Wait()
 	close(outcomes)
