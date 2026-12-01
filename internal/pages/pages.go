@@ -1,120 +1,106 @@
-// Package pages classifies files by type and counts their pages.
+// Package pages adapts FDS page counts to directory inventory labels.
 package pages
 
 import (
+	"context"
+	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/detect"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/extraction"
 )
 
-// Kind describes how a file's pages are counted.
-type Kind int
-
-const (
-	KindPDF Kind = iota
-	KindWord
-	KindExcel
-	KindPowerPoint
-	KindTIFF
-	KindImage
-	KindLegacyOffice // doc/xls/ppt: counted as documents, pages unknown
-	KindText
-	KindOther
-)
-
-// Result is the outcome of counting one file.
 type Result struct {
-	Pages  int64
-	Sheets int64 // spreadsheet sheets (also counted as pages)
-	Known  bool  // false when the page count could not be determined
+	Label         string
+	Pages, Sheets int64
 }
 
-var extLabels = map[string]struct {
-	label string
-	kind  Kind
-}{
-	".pdf":  {"PDF", KindPDF},
-	".docx": {"Word", KindWord},
-	".docm": {"Word", KindWord},
-	".doc":  {"Word (legacy)", KindLegacyOffice},
-	".xlsx": {"Excel", KindExcel},
-	".xlsm": {"Excel", KindExcel},
-	".xls":  {"Excel (legacy)", KindLegacyOffice},
-	".pptx": {"PowerPoint", KindPowerPoint},
-	".pptm": {"PowerPoint", KindPowerPoint},
-	".ppt":  {"PowerPoint (legacy)", KindLegacyOffice},
-	".tif":  {"TIFF", KindTIFF},
-	".tiff": {"TIFF", KindTIFF},
-	".jpg":  {"Image", KindImage},
-	".jpeg": {"Image", KindImage},
-	".png":  {"Image", KindImage},
-	".gif":  {"Image", KindImage},
-	".bmp":  {"Image", KindImage},
-	".heic": {"Image", KindImage},
-	".webp": {"Image", KindImage},
-	".txt":  {"Text", KindText},
-	".md":   {"Text", KindText},
-	".csv":  {"Text", KindText},
-	".log":  {"Text", KindText},
-	".rtf":  {"Text", KindText},
-	".xml":  {"Text", KindText},
-	".json": {"Text", KindText},
-	".html": {"Text", KindText},
-	".htm":  {"Text", KindText},
-	".eml":  {"Text", KindText},
+var labels = map[string]string{
+	"application/pdf": "PDF",
+	detect.MIMEDocx:   "Word", detect.MIMEDoc: "Word (legacy)",
+	detect.MIMEXLSX: "Excel", detect.MIMEXLS: "Excel (legacy)",
+	detect.MIMEPPTX: "PowerPoint", detect.MIMEPPT: "PowerPoint (legacy)",
+	detect.MIMEMSG: "Outlook",
+	"image/tiff":   "TIFF", "image/png": "Image", "image/jpeg": "Image",
+	"text/markdown": "Markdown", "text/html": "HTML", "text/plain": "Text", "text/csv": "CSV", extraction.MIMETSV: "TSV",
 }
 
-// Classify returns a friendly type label and counting kind for a file path.
-func Classify(path string) (label string, kind Kind) {
+func unclassified(path string) Result {
 	ext := strings.ToLower(filepath.Ext(path))
-	if e, ok := extLabels[ext]; ok {
-		return e.label, e.kind
-	}
 	if ext == "" {
-		return "Other (no ext)", KindOther
+		return Result{Label: "Other (no ext)"}
 	}
-	return "Other (" + ext + ")", KindOther
+	return Result{Label: "Other (" + ext + ")"}
 }
 
-// Count determines the page count for the file at path according to its kind.
-// A nil error with Known=false means the format carries no page information
-// (e.g. legacy Office). A non-nil error means the file could not be parsed.
-func Count(path string, kind Kind) (Result, error) {
-	switch kind {
-	case KindPDF:
-		n, err := pdfPageCount(path)
-		if err != nil {
-			return Result{}, err
+// Formats whose layout requires a byte slice must fit in the offline worker.
+// CSV and TSV are streamed and are exempt from this input buffer limit.
+const maxBufferedInput = 512 << 20
+
+func Count(counter *pagination.Counter, path string) (r Result, err error) {
+	r = unclassified(path)
+	// A parser failure on one file must leave the rest of the scan usable.
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("page layout failed: %v", v)
 		}
-		return Result{Pages: n, Known: true}, nil
-	case KindWord:
-		n, err := docxPageCount(path)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Pages: n, Known: true}, nil
-	case KindPowerPoint:
-		n, err := pptxSlideCount(path)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Pages: n, Known: true}, nil
-	case KindExcel:
-		n, err := xlsxSheetCount(path)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Pages: n, Sheets: n, Known: true}, nil
-	case KindTIFF:
-		n, err := tiffFrameCount(path)
-		if err != nil {
-			return Result{}, err
-		}
-		return Result{Pages: n, Known: true}, nil
-	case KindImage:
-		return Result{Pages: 1, Known: true}, nil
-	case KindLegacyOffice:
-		return Result{Known: false}, nil
-	default:
-		return Result{Pages: 0, Known: true}, nil
+	}()
+	f, err := os.Open(path)
+	if err != nil {
+		return r, err
 	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return r, err
+	}
+	size := info.Size()
+	ctx := context.Background()
+	if size > 64<<10 {
+		mime, err := detect.FileType(f, size, path)
+		if err != nil {
+			return r, err
+		}
+		if mime != "" {
+			label, supported := labels[mime]
+			if !supported {
+				return r, nil
+			}
+			r.Label = label
+		}
+		if mime == "text/csv" || mime == extraction.MIMETSV {
+			n, err := counter.CountDelimited(ctx, f, size, mime)
+			r.Pages = int64(n.Pages)
+			return r, err
+		}
+	}
+	if size > maxBufferedInput {
+		return r, fmt.Errorf("input needs %d bytes, exceeds dirstat's %d MiB buffer limit", size, maxBufferedInput>>20)
+	}
+	// Read the statted length from this handle. A growing file cannot
+	// defeat the preflight by making a whole-file read grow with it.
+	var data []byte
+	if size > 0 {
+		data = make([]byte, int(size))
+		_, err = io.ReadFull(f, data)
+	} else {
+		// Some virtual files report zero bytes but return content on read.
+		data, err = io.ReadAll(io.LimitReader(f, maxBufferedInput+1))
+		if len(data) > maxBufferedInput {
+			return r, fmt.Errorf("input exceeds dirstat's %d MiB buffer limit", maxBufferedInput>>20)
+		}
+	}
+	if err != nil {
+		return r, err
+	}
+	n, err := counter.Count(ctx, filepath.Base(path), data)
+	if v, ok := labels[n.MIME]; ok {
+		r.Label = v
+	}
+	r.Pages, r.Sheets = int64(n.Pages), int64(n.Sheets)
+	return r, err
 }

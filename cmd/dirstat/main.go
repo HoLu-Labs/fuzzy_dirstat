@@ -8,18 +8,25 @@ import (
 	"fmt"
 	"os"
 	"text/tabwriter"
+	"time"
 
+	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/scan"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
 )
 
 // version is overridden at release time via -ldflags "-X main.version=...".
 var version = "dev"
 
 func main() {
+	pages.DispatchWorker()
+	numWorkers := flag.Int("num-workers", scan.DefaultWorkers, "number of files to process in parallel")
+	htmlOut := flag.Bool("html", false, "emit a self-contained HTML report")
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
-	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
+	byDir := flag.Bool("by-dir", false, "include folder totals (expandable subfolders in HTML)")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")
 	verbose := flag.Bool("v", false, "list files that failed page counting")
+	profile := flag.String("fds-settings", "", "path to a local FDS settings JSON export")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Usage = func() {
 		fmt.Fprintf(flag.CommandLine.Output(), "Usage: dirstat [flags] <path>\n\nFlags:\n")
@@ -28,12 +35,21 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("dirstat %s\n", version)
+		fmt.Printf("dirstat %s (FDS %s)\n", version, pagination.ReferenceVersion)
 		return
+	}
+
+	if *htmlOut && *jsonOut {
+		fmt.Fprintln(os.Stderr, "dirstat: choose one output format (--html or --json)")
+		os.Exit(2)
 	}
 
 	if flag.NArg() != 1 {
 		flag.Usage()
+		os.Exit(2)
+	}
+	if err := scan.ValidateWorkers(*numWorkers); err != nil {
+		fmt.Fprintln(os.Stderr, "dirstat:", err)
 		os.Exit(2)
 	}
 	root := flag.Arg(0)
@@ -47,12 +63,24 @@ func main() {
 		os.Exit(1)
 	}
 
-	sum, err := scan.Run(root, scan.Options{Hidden: *hidden, ByDir: *byDir})
+	settings, err := pagination.LoadSettings(*profile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
+		os.Exit(2)
+	}
+	sum, err := runScan(root, scan.Options{Workers: *numWorkers, Hidden: *hidden, ByDir: *byDir, NestedDirs: *htmlOut && *byDir, Settings: &settings})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(1)
 	}
 
+	if *htmlOut {
+		if err := renderHTML(os.Stdout, sum, settings, *verbose, *hidden, time.Now()); err != nil {
+			fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -71,7 +99,7 @@ func render(sum *scan.Summary, byDir, verbose bool) {
 	fmt.Printf("  Folders:   %s\n", group(sum.Folders))
 	fmt.Printf("  Pages:     %s\n", group(sum.Pages))
 	if sum.Sheets > 0 {
-		fmt.Printf("  Sheets:    %s (Excel, counted as pages)\n", group(sum.Sheets))
+		fmt.Printf("  Sheets:    %s (Excel worksheets)\n", group(sum.Sheets))
 	}
 	fmt.Printf("  Size:      %s\n", humanBytes(sum.Bytes))
 	if sum.UnknownPages > 0 {

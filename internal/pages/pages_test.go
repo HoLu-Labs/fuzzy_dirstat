@@ -3,10 +3,13 @@ package pages
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/binary"
+	"context"
 	"fmt"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
+	"github.com/xuri/excelize/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -74,151 +77,104 @@ func writePDF(t *testing.T, dir string, n int) string {
 	return path
 }
 
-// writeTIFF writes a little-endian TIFF with n zero-entry IFDs.
-func writeTIFF(t *testing.T, dir string, n int) string {
+func counter(t *testing.T) *pagination.Counter {
 	t.Helper()
-	var buf bytes.Buffer
-	buf.WriteString("II")
-	binary.Write(&buf, binary.LittleEndian, uint16(42))
-	binary.Write(&buf, binary.LittleEndian, uint32(8)) // first IFD right after header
-	for i := 0; i < n; i++ {
-		binary.Write(&buf, binary.LittleEndian, uint16(0)) // no entries
-		next := uint32(0)
-		if i < n-1 {
-			next = uint32(8 + (i+1)*6) // each zero-entry IFD is 6 bytes
-		}
-		binary.Write(&buf, binary.LittleEndian, next)
-	}
-	path := filepath.Join(dir, fmt.Sprintf("test_%dp.tif", n))
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+	c, err := pagination.NewCounter(pagination.Defaults())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	t.Cleanup(func() { c.Close() })
+	return c
 }
-
-func TestPDFPageCount(t *testing.T) {
-	dir := t.TempDir()
+func TestPDF(t *testing.T) {
+	c := counter(t)
 	for _, n := range []int{1, 3} {
-		path := writePDF(t, dir, n)
-		res, err := Count(path, KindPDF)
+		r, err := Count(c, writePDF(t, t.TempDir(), n))
+		if err != nil || r.Pages != int64(n) || r.Label != "PDF" {
+			t.Fatalf("%+v %v", r, err)
+		}
+	}
+}
+func TestWordIgnoresStaleSavedPages(t *testing.T) {
+	path := writeZip(t, t.TempDir(), "wrong.zip", map[string]string{"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>`, "docProps/app.xml": `<Properties><Pages>99</Pages></Properties>`})
+	r, err := Count(counter(t), path)
+	if err != nil || r.Pages != 1 || r.Label != "Word" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+func TestExcelPagesAndSheets(t *testing.T) {
+	w := excelize.NewFile()
+	defer w.Close()
+	for i := 1; i <= 90; i++ {
+		if err := w.SetCellStr("Sheet1", fmt.Sprintf("A%d", i), strings.Repeat("wrapped cell ", 15)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.NewSheet("Empty"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "sample.xlsx")
+	if err := w.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Count(counter(t), path)
+	if err != nil || r.Pages <= 2 || r.Sheets != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestLargeFileProbePreservesCounting(t *testing.T) {
+	dir := t.TempDir()
+	c := counter(t)
+	var paths []string
+	// A generic ZIP must be refined from its central directory even if
+	// the Office part is well beyond the signature window.
+	var archive bytes.Buffer
+	z := zip.NewWriter(&archive)
+	padding, err := z.CreateHeader(&zip.FileHeader{Name: "padding", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := padding.Write(make([]byte, 96<<10)); err != nil {
+		t.Fatal(err)
+	}
+	body, err := z.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := body.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"office.bin": archive.Bytes(),
+		"table.txt":  bytes.Repeat([]byte("first,second,third\n"), 6000),
+		"binary.txt": append([]byte("GIF89a"), make([]byte, 96<<10)...),
+		"broken.pdf": append([]byte("%PDF-1.4\n"), make([]byte, 96<<10)...),
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("pdf %d pages: %v", n, err)
+			t.Fatal(err)
 		}
-		if !res.Known || res.Pages != int64(n) {
-			t.Errorf("pdf: got %+v, want %d known pages", res, n)
+		n, fullErr := c.Count(context.Background(), filepath.Base(path), data)
+		full := unclassified(path)
+		if l, ok := labels[n.MIME]; ok {
+			full.Label = l
 		}
-	}
-}
-
-func TestDocxPageCount(t *testing.T) {
-	dir := t.TempDir()
-	path := writeZip(t, dir, "test.docx", map[string]string{
-		"docProps/app.xml": `<?xml version="1.0"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Pages>7</Pages></Properties>`,
-	})
-	res, err := Count(path, KindWord)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Known || res.Pages != 7 {
-		t.Errorf("docx: got %+v, want 7 known pages", res)
-	}
-}
-
-func TestPptxSlideCount(t *testing.T) {
-	dir := t.TempDir()
-	path := writeZip(t, dir, "test.pptx", map[string]string{
-		"docProps/app.xml": `<?xml version="1.0"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Slides>12</Slides></Properties>`,
-	})
-	res, err := Count(path, KindPowerPoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Known || res.Pages != 12 {
-		t.Errorf("pptx: got %+v, want 12 known pages", res)
-	}
-}
-
-func TestXlsxSheetCount(t *testing.T) {
-	dir := t.TempDir()
-	path := writeZip(t, dir, "test.xlsx", map[string]string{
-		"xl/workbook.xml": `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="A"/><sheet name="B"/><sheet name="C"/></sheets></workbook>`,
-	})
-	res, err := Count(path, KindExcel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Known || res.Pages != 3 || res.Sheets != 3 {
-		t.Errorf("xlsx: got %+v, want 3 pages / 3 sheets", res)
-	}
-}
-
-func TestTIFFFrameCount(t *testing.T) {
-	dir := t.TempDir()
-	for _, n := range []int{1, 5} {
-		path := writeTIFF(t, dir, n)
-		res, err := Count(path, KindTIFF)
-		if err != nil {
-			t.Fatalf("tiff %d frames: %v", n, err)
-		}
-		if !res.Known || res.Pages != int64(n) {
-			t.Errorf("tiff: got %+v, want %d known pages", res, n)
-		}
-	}
-}
-
-func TestImageAndOther(t *testing.T) {
-	res, err := Count("whatever.png", KindImage)
-	if err != nil || res.Pages != 1 || !res.Known {
-		t.Errorf("image: got %+v, %v; want 1 known page", res, err)
-	}
-	res, err = Count("whatever.zip", KindOther)
-	if err != nil || res.Pages != 0 || !res.Known {
-		t.Errorf("other: got %+v, %v; want 0 known pages", res, err)
-	}
-	res, err = Count("whatever.doc", KindLegacyOffice)
-	if err != nil || res.Known {
-		t.Errorf("legacy: got %+v, %v; want unknown pages, no error", res, err)
-	}
-}
-
-func TestCorruptFiles(t *testing.T) {
-	dir := t.TempDir()
-	bad := filepath.Join(dir, "bad.pdf")
-	if err := os.WriteFile(bad, []byte("not a pdf"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Count(bad, KindPDF); err == nil {
-		t.Error("corrupt pdf: expected an error")
-	}
-	badTiff := filepath.Join(dir, "bad.tif")
-	if err := os.WriteFile(badTiff, []byte("XX"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Count(badTiff, KindTIFF); err == nil {
-		t.Error("corrupt tiff: expected an error")
-	}
-}
-
-func TestClassify(t *testing.T) {
-	cases := []struct {
-		path  string
-		label string
-		kind  Kind
-	}{
-		{"a/b/Deed.PDF", "PDF", KindPDF},
-		{"lease.docx", "Word", KindWord},
-		{"old.doc", "Word (legacy)", KindLegacyOffice},
-		{"book.xlsx", "Excel", KindExcel},
-		{"scan.TIF", "TIFF", KindTIFF},
-		{"photo.jpeg", "Image", KindImage},
-		{"notes.txt", "Text", KindText},
-		{"archive.zip", "Other (.zip)", KindOther},
-		{"README", "Other (no ext)", KindOther},
-	}
-	for _, c := range cases {
-		label, kind := Classify(c.path)
-		if label != c.label || kind != c.kind {
-			t.Errorf("Classify(%q) = %q, %v; want %q, %v", c.path, label, kind, c.label, c.kind)
+		full.Pages = int64(n.Pages)
+		full.Sheets = int64(n.Sheets)
+		probed, probeErr := Count(c, path)
+		if full != probed || fmt.Sprint(fullErr) != fmt.Sprint(probeErr) {
+			t.Errorf("%s: full (%+v, %v), probed (%+v, %v)", path, full, fullErr, probed, probeErr)
 		}
 	}
 }
