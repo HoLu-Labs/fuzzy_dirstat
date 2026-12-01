@@ -117,11 +117,18 @@ func Run(root string, opts Options) (*Summary, error) {
 	if opts.Settings != nil {
 		settings = *opts.Settings
 	}
-	counter, err := pagination.NewCounter(settings)
-	if err != nil {
+	if err := settings.Validate(); err != nil {
 		return nil, err
 	}
-	defer counter.Close()
+	var counters [2]*pages.Worker
+	for i := range counters {
+		counter, err := pages.NewWorker(settings)
+		if err != nil {
+			return nil, err
+		}
+		defer counter.Close()
+		counters[i] = counter
+	}
 	sum := &Summary{Root: root}
 	byType := map[string]*TypeStats{}
 	byDir := map[string]*DirStats{}
@@ -142,12 +149,12 @@ func Run(root string, opts Options) (*Summary, error) {
 
 	var workers sync.WaitGroup
 	// Each layout can hold a decoded workbook or scan in memory.
-	for range 2 {
+	for _, counter := range counters {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			for j := range jobs {
-				res, err := pages.Count(counter, j.path, j.size)
+				res, err := counter.Count(j.path)
 				outcomes <- outcome{job: j, res: res, err: err}
 			}
 		}()

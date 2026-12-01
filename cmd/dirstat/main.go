@@ -9,6 +9,7 @@ import (
 	"os"
 	"text/tabwriter"
 
+	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/scan"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
 )
@@ -17,6 +18,7 @@ import (
 var version = "dev"
 
 func main() {
+	pages.DispatchWorker()
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
 	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")

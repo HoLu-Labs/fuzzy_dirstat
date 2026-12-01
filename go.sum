@@ -1,5 +1,5 @@
-github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201195544-8d3c38b388d9 h1:w07xLVCfGB7kXSV5Mb/KJluMCDOpt0NTw0iSbq77Evc=
-github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201195544-8d3c38b388d9/go.mod h1:hpbzF8ayX5IzcyWZUqK3WbVomqANWUnXs2I+OFt2/+Q=
+github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201202637-adf60361c99a h1:8eOIGxsMqKy0KPjnZ6oPo428lpLBj2Y5JkJt0ddF7U4=
+github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201202637-adf60361c99a/go.mod h1:hpbzF8ayX5IzcyWZUqK3WbVomqANWUnXs2I+OFt2/+Q=
 github.com/Masterminds/semver/v3 v3.4.0 h1:Zog+i5UMtVoCU8oKka5P7i9q9HgrJeGzI9SA1Xbatp0=
 github.com/Masterminds/semver/v3 v3.4.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

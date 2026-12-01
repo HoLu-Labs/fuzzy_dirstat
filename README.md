@@ -172,7 +172,12 @@ still fail when the file is ingested.
 - Hidden files and directories (names starting with `.`, e.g. `.DS_Store`,
   `.git`) are skipped unless `--hidden` is passed.
 - Symlinks are not followed; only regular files are counted.
-- At most two files are laid out concurrently to bound scan memory.
+- Two isolated workers count pages. Large CSV and TSV files, including delimited
+  text files, are read a record at a time. Other supported formats use an input
+  buffer limited to 512 MiB per file. Each worker targets 768 MiB of Go memory
+  and exits if its sampled usage exceeds 1.5 GiB. If a worker exits during
+  layout, the file stays in the inventory with unknown pages and the scan
+  continues. Use `-v` or `--json` to see the affected paths.
 - Exit codes: `0` success, `1` the path doesn't exist or isn't a directory,
   `2` bad usage.
 

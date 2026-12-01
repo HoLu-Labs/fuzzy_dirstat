@@ -3,7 +3,7 @@ module github.com/HoLu-Labs/fuzzy_dirstat
 go 1.25.5
 
 require (
-	github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201195544-8d3c38b388d9
+	github.com/HoLu-Labs/fuzzy_dirstat/pagination v0.1.1-0.20261201202637-adf60361c99a
 	github.com/xuri/excelize/v2 v2.10.1
 )
 

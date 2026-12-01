@@ -4,6 +4,7 @@ package pages
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,40 +29,75 @@ var labels = map[string]string{
 	"text/markdown": "Markdown", "text/html": "HTML", "text/plain": "Text", "text/csv": "CSV", extraction.MIMETSV: "TSV",
 }
 
-func Count(counter *pagination.Counter, path string, size int64) (r Result, err error) {
+func unclassified(path string) Result {
 	ext := strings.ToLower(filepath.Ext(path))
-	label := "Other (no ext)"
-	if ext != "" {
-		label = "Other (" + ext + ")"
+	if ext == "" {
+		return Result{Label: "Other (no ext)"}
 	}
-	r = Result{Label: label}
+	return Result{Label: "Other (" + ext + ")"}
+}
+
+// Formats whose layout requires a byte slice must fit in the offline worker.
+// CSV and TSV are streamed and are exempt from this input buffer limit.
+const maxBufferedInput = 512 << 20
+
+func Count(counter *pagination.Counter, path string) (r Result, err error) {
+	r = unclassified(path)
 	// A parser failure on one file must leave the rest of the scan usable.
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("page layout failed: %v", v)
 		}
 	}()
-	// Tiny files are cheaper to read once. For large files the signature
-	// often rules out document layout without reading the rest into memory.
-	if size > 64<<10 {
-		f, err := os.Open(path)
-		if err != nil {
-			return r, err
-		}
-		mime, err := detect.Probe(f, path)
-		f.Close()
-		if err != nil {
-			return r, err
-		}
-		if _, supported := labels[mime]; mime != "" && !supported {
-			return r, nil
-		}
-	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return r, err
 	}
-	n, err := counter.Count(context.Background(), filepath.Base(path), data)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return r, err
+	}
+	size := info.Size()
+	ctx := context.Background()
+	if size > 64<<10 {
+		mime, err := detect.FileType(f, size, path)
+		if err != nil {
+			return r, err
+		}
+		if mime != "" {
+			label, supported := labels[mime]
+			if !supported {
+				return r, nil
+			}
+			r.Label = label
+		}
+		if mime == "text/csv" || mime == extraction.MIMETSV {
+			n, err := counter.CountDelimited(ctx, f, size, mime)
+			r.Pages = int64(n.Pages)
+			return r, err
+		}
+	}
+	if size > maxBufferedInput {
+		return r, fmt.Errorf("input needs %d bytes, exceeds dirstat's %d MiB buffer limit", size, maxBufferedInput>>20)
+	}
+	// Read the statted length from this handle. A growing file cannot
+	// defeat the preflight by making a whole-file read grow with it.
+	var data []byte
+	if size > 0 {
+		data = make([]byte, int(size))
+		_, err = io.ReadFull(f, data)
+	} else {
+		// Some virtual files report zero bytes but return content on read.
+		data, err = io.ReadAll(io.LimitReader(f, maxBufferedInput+1))
+		if len(data) > maxBufferedInput {
+			return r, fmt.Errorf("input exceeds dirstat's %d MiB buffer limit", maxBufferedInput>>20)
+		}
+	}
+	if err != nil {
+		return r, err
+	}
+	n, err := counter.Count(ctx, filepath.Base(path), data)
 	if v, ok := labels[n.MIME]; ok {
 		r.Label = v
 	}

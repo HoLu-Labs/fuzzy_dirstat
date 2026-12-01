@@ -3,6 +3,7 @@ package pages
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
 	"github.com/xuri/excelize/v2"
@@ -88,7 +89,7 @@ func counter(t *testing.T) *pagination.Counter {
 func TestPDF(t *testing.T) {
 	c := counter(t)
 	for _, n := range []int{1, 3} {
-		r, err := Count(c, writePDF(t, t.TempDir(), n), 0)
+		r, err := Count(c, writePDF(t, t.TempDir(), n))
 		if err != nil || r.Pages != int64(n) || r.Label != "PDF" {
 			t.Fatalf("%+v %v", r, err)
 		}
@@ -96,7 +97,7 @@ func TestPDF(t *testing.T) {
 }
 func TestWordIgnoresStaleSavedPages(t *testing.T) {
 	path := writeZip(t, t.TempDir(), "wrong.zip", map[string]string{"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>`, "docProps/app.xml": `<Properties><Pages>99</Pages></Properties>`})
-	r, err := Count(counter(t), path, 0)
+	r, err := Count(counter(t), path)
 	if err != nil || r.Pages != 1 || r.Label != "Word" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -116,7 +117,7 @@ func TestExcelPagesAndSheets(t *testing.T) {
 	if err := w.SaveAs(path); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Count(counter(t), path, 0)
+	r, err := Count(counter(t), path)
 	if err != nil || r.Pages <= 2 || r.Sheets != 2 {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -160,12 +161,18 @@ func TestLargeFileProbePreservesCounting(t *testing.T) {
 		paths = append(paths, path)
 	}
 	for _, path := range paths {
-		info, err := os.Stat(path)
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		full, fullErr := Count(c, path, 0)
-		probed, probeErr := Count(c, path, info.Size())
+		n, fullErr := c.Count(context.Background(), filepath.Base(path), data)
+		full := unclassified(path)
+		if l, ok := labels[n.MIME]; ok {
+			full.Label = l
+		}
+		full.Pages = int64(n.Pages)
+		full.Sheets = int64(n.Sheets)
+		probed, probeErr := Count(c, path)
 		if full != probed || fmt.Sprint(fullErr) != fmt.Sprint(probeErr) {
 			t.Errorf("%s: full (%+v, %v), probed (%+v, %v)", path, full, fullErr, probed, probeErr)
 		}

@@ -3,8 +3,16 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
 )
+
+func TestMain(m *testing.M) {
+	pages.DispatchWorker()
+	os.Exit(m.Run())
+}
 
 // buildTree creates a small fixture tree:
 //
@@ -110,5 +118,32 @@ func TestRunHidden(t *testing.T) {
 	}
 	if sum.Folders != 4 {
 		t.Errorf("folders = %d, want 4 with .secrets included", sum.Folders)
+	}
+}
+
+func TestOversizedBufferedFileStaysInInventory(t *testing.T) {
+	root := t.TempDir()
+	f, err := os.Create(filepath.Join(root, "large.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.WriteString("%PDF-1.7\n"); err != nil {
+		t.Fatal(err)
+	}
+	const size = 512<<20 + 1
+	if err = f.Truncate(size); err != nil {
+		f.Close()
+		t.Skipf("sparse file unavailable: %v", err)
+	}
+	f.Close()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("one page"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Run(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Documents != 2 || got.Pages != 1 || got.UnknownPages != 1 || got.Bytes != size+8 || len(got.Errors) != 1 || !strings.Contains(got.Errors[0].Err, "buffer limit") {
+		t.Fatalf("incomplete inventory: %+v", got)
 	}
 }
