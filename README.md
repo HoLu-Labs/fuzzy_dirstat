@@ -38,6 +38,11 @@ Per subdirectory:
   scans      2      6      4.9 KiB
 ```
 
+During interactive scans, dirstat shows how many files it has found and processed.
+Once discovery finishes, it shows the percentage of files processed and an
+approximate time remaining. Progress goes to stderr when it is a terminal, so
+you can still redirect the report or pipe JSON to another command.
+
 Everything runs locally. No files are uploaded anywhere, no network access, no
 telemetry.
 

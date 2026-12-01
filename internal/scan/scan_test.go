@@ -51,11 +51,15 @@ func typeStats(sum *Summary, label string) *TypeStats {
 
 func TestRun(t *testing.T) {
 	root := buildTree(t)
-	sum, err := Run(root, Options{ByDir: true})
+	progress := new(Progress)
+	sum, err := Run(root, Options{ByDir: true, Progress: progress})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	if found, processed, walked := progress.Snapshot(); found != 5 || processed != 5 || !walked {
+		t.Errorf("progress = (%d, %d, %t), want (5, 5, true)", found, processed, walked)
+	}
 	if sum.Documents != 5 {
 		t.Errorf("documents = %d, want 5 (hidden files excluded)", sum.Documents)
 	}

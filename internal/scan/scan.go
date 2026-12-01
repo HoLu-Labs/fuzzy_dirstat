@@ -8,14 +8,31 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
 )
 
 // Options controls a scan.
 type Options struct {
-	Hidden bool // include dotfiles and dot-directories
-	ByDir  bool // collect per-immediate-subdirectory rollups
+	Progress *Progress // optional counters for this run; supply a fresh value
+	Hidden   bool      // include dotfiles and dot-directories
+	ByDir    bool      // collect per-immediate-subdirectory rollups
+}
+
+// Progress tracks a single scan and may be sampled while Run is active.
+type Progress struct {
+	found     atomic.Int64
+	processed atomic.Int64
+	walked    atomic.Bool
+}
+
+func (p *Progress) Snapshot() (found, processed int64, discoveryComplete bool) {
+	// Read in reverse publication order so processed never exceeds found.
+	discoveryComplete = p.walked.Load()
+	processed = p.processed.Load()
+	found = p.found.Load()
+	return
 }
 
 // TypeStats aggregates one document type.
@@ -146,6 +163,9 @@ func Run(root string, opts Options) (*Summary, error) {
 					ds.Pages += o.res.Pages
 				}
 			}
+			if opts.Progress != nil {
+				opts.Progress.processed.Add(1)
+			}
 		}
 	}()
 
@@ -182,9 +202,15 @@ func Run(root string, opts Options) (*Summary, error) {
 			topDir = rel[:i]
 		}
 		label, kind := pages.Classify(path)
+		if opts.Progress != nil {
+			opts.Progress.found.Add(1)
+		}
 		jobs <- job{path: path, topDir: topDir, size: info.Size(), label: label, kind: kind}
 		return nil
 	})
+	if opts.Progress != nil {
+		opts.Progress.walked.Store(true)
+	}
 	close(jobs)
 	workers.Wait()
 	close(outcomes)
