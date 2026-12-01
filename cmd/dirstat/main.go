@@ -54,7 +54,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(2)
 	}
-	sum, err := scan.Run(root, scan.Options{Hidden: *hidden, ByDir: *byDir, Settings: &settings})
+	sum, err := runScan(root, scan.Options{Hidden: *hidden, ByDir: *byDir, Settings: &settings})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(1)
