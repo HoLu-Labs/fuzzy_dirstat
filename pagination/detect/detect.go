@@ -60,14 +60,45 @@ const (
 // workbook, and then it is a bare zip that no renderer claims.
 func Detect(data []byte, filename string) string {
 	m := mimetype.Detect(data)
-	base := baseType(m)
 	ext := strings.ToLower(filepath.Ext(filename))
-	if base == MIMEOLEStorage {
+	switch baseType(m) {
+	case MIMEOLEStorage:
 		return refineOLE(data, ext)
+	case MIMEZip:
+		return refineZip(bytes.NewReader(data), int64(len(data)), ext)
 	}
-	if base == MIMEZip {
-		return refineZip(data, ext)
+	return classify(m, data, ext)
+}
+
+// FileType classifies a seekable file without loading it. An unresolved OLE
+// container needs the full stream directory and is handled by Detect later.
+func FileType(file io.ReaderAt, size int64, filename string) (string, error) {
+	reader := io.NewSectionReader(file, 0, size)
+	m, err := mimetype.DetectReader(reader)
+	if err != nil {
+		return "", err
 	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	switch baseType(m) {
+	case MIMEZip:
+		return refineZip(file, size, ext), nil
+	case MIMEOLEStorage:
+		return "", nil
+	}
+	var sample []byte
+	if (isText(m) || baseType(m) == "application/octet-stream") && textTypeByExtension(ext) == "text/plain" {
+		// Include one byte beyond the sniff window so the same incomplete
+		// last line is discarded as when Detect sees the entire file.
+		sample, err = io.ReadAll(io.NewSectionReader(file, 0, min(size, extraction.DelimitedSniffBytes+1)))
+		if err != nil {
+			return "", err
+		}
+	}
+	return classify(m, sample, ext), nil
+}
+
+func classify(m *mimetype.MIME, data []byte, ext string) string {
+	base := baseType(m)
 	if isText(m) || base == "application/octet-stream" || base == "" {
 		if t := textTypeByExtension(ext); t != "" {
 			// A .txt of tab-separated rows is a table, not prose: laid out
@@ -194,8 +225,8 @@ func refineOLE(data []byte, ext string) string {
 // is the tie-break only for bytes that cannot be read as a zip at all - a
 // truncated or corrupt package - which is the same tie-break refineOLE and
 // the text types get.
-func refineZip(data []byte, ext string) string {
-	if r, err := zip.NewReader(bytes.NewReader(data), int64(len(data))); err == nil {
+func refineZip(file io.ReaderAt, size int64, ext string) string {
+	if r, err := zip.NewReader(file, size); err == nil {
 		for _, f := range r.File {
 			switch {
 			case strings.HasPrefix(f.Name, "word/"):

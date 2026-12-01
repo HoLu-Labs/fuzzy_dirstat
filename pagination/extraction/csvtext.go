@@ -28,8 +28,8 @@ const (
 // are 13 MB of quoted, comma-separated records with a .txt name, and read as
 // prose their numbers went to the model window by window.
 func LooksCommaSeparated(data []byte) bool {
-	if len(data) > tsvSniffBytes {
-		data = data[:tsvSniffBytes]
+	if len(data) > DelimitedSniffBytes {
+		data = data[:DelimitedSniffBytes]
 		if i := bytes.LastIndexByte(data, '\n'); i >= 0 {
 			data = data[:i]
 		}

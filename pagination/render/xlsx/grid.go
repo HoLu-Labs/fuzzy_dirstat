@@ -159,7 +159,9 @@ func (sh *sheet) cutToHead(n int) {
 			cols.add(c.col)
 		}
 	}
-	sh.cells, sh.keptRows, sh.keptCols, sh.summarized = kept, rows, cols, true
+	// Release text from the discarded rows before reading the rest of a large file.
+	clear(sh.cells[len(kept):])
+	sh.cells, sh.keptRows, sh.keptCols, sh.summarized = slices.Clone(kept), rows, cols, true
 }
 
 // headOnly lays out by its head (cutToHead) every sheet that would be laid

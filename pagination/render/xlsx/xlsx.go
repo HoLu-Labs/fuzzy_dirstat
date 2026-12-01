@@ -22,6 +22,7 @@ package xlsx
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/csv"
@@ -143,15 +144,19 @@ func (r *Renderer) LayoutWorkbook(ctx context.Context, doc extraction.Document) 
 	if err != nil {
 		return nil, nil, nil, 0, err
 	}
-	wb.headOnly(doc.Options.HeadOnly)
-	if wb.grid() > int64(doc.Options.SpreadsheetRenderCap()) {
+	return layoutWorkbook(ctx, wb, doc.Options)
+}
+
+func layoutWorkbook(ctx context.Context, wb *workbook, opts extraction.Options) ([]byte, *extraction.Result, []string, int, error) {
+	wb.headOnly(opts.HeadOnly)
+	if wb.grid() > int64(opts.SpreadsheetRenderCap()) {
 		res, err := textPages(ctx, wb)
 		if err != nil {
 			return nil, nil, nil, 0, err
 		}
 		return nil, res, nil, len(wb.sheets), nil
 	}
-	pdf, warnings, err := renderWorkbook(ctx, wb, doc.Options)
+	pdf, warnings, err := renderWorkbook(ctx, wb, opts)
 	return pdf, nil, warnings, len(wb.sheets), err
 }
 
@@ -304,18 +309,23 @@ func checkUnzipSize(data []byte) error {
 // the exports this serves never quote, and reading their quotes as CSV
 // quoting runs a stray one over every line after it.
 func readTSV(data []byte, wb cellSink) error {
+	return readTSVRows(bytes.NewReader(decodeText(data)), wb)
+}
+
+func readTSVRows(src io.Reader, wb cellSink) error {
 	if err := wb.Sheet("TSV"); err != nil {
 		return err
 	}
-	data = decodeText(data)
-	for row := 0; len(data) > 0; row++ {
-		line := data
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			line, data = data[:i], data[i+1:]
-		} else {
-			data = nil
+	rd := bufio.NewReader(src)
+	for row := 0; ; row++ {
+		line, err := rd.ReadBytes('\n')
+		if err != nil && err != io.EOF {
+			return err
 		}
-		line = bytes.TrimSuffix(line, []byte("\r"))
+		if len(line) == 0 {
+			return nil
+		}
+		line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 		if err := wb.step(1); err != nil {
 			return err
 		}
@@ -325,7 +335,6 @@ func readTSV(data []byte, wb cellSink) error {
 			}
 		}
 	}
-	return nil
 }
 
 // readCSV streams a CSV file into wb as one sheet named CSV; a record's
@@ -333,8 +342,12 @@ func readTSV(data []byte, wb cellSink) error {
 // and its delimiter read off its first lines (csvDelimiter).
 func readCSV(data []byte, wb cellSink) error {
 	data = decodeText(data)
-	rd := csv.NewReader(bytes.NewReader(data))
-	rd.Comma = csvDelimiter(data)
+	return readCSVRows(bytes.NewReader(data), csvDelimiter(data), wb)
+}
+
+func readCSVRows(src io.Reader, delimiter rune, wb cellSink) error {
+	rd := csv.NewReader(src)
+	rd.Comma = delimiter
 	rd.FieldsPerRecord = -1
 	rd.LazyQuotes = true
 	rd.TrimLeadingSpace = false

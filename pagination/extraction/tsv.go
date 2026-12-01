@@ -9,8 +9,8 @@ const MIMETSV = "text/tab-separated-values"
 
 // Thresholds of LooksTabSeparated.
 const (
-	// tsvSniffBytes is how much of the text is looked at.
-	tsvSniffBytes = 64 << 10
+	// DelimitedSniffBytes is how much of the text is looked at.
+	DelimitedSniffBytes = 64 << 10
 	// tsvMinTabs is the fewest tabs a line needs to count: three fields. A
 	// single tab is how prose indents a line, two are not.
 	tsvMinTabs = 2
@@ -28,8 +28,8 @@ const (
 // non-blank lines in five carry that number. A line cut off at the 64 KiB
 // mark is not counted.
 func LooksTabSeparated(data []byte) bool {
-	if len(data) > tsvSniffBytes {
-		data = data[:tsvSniffBytes]
+	if len(data) > DelimitedSniffBytes {
+		data = data[:DelimitedSniffBytes]
 		if i := bytes.LastIndexByte(data, '\n'); i >= 0 {
 			data = data[:i]
 		}

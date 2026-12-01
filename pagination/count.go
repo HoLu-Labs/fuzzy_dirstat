@@ -3,6 +3,7 @@ package pagination
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/detect"
@@ -106,16 +107,40 @@ func (c *Counter) Count(ctx context.Context, name string, data []byte) (Result, 
 			return res, err
 		}
 	}
+	res.Pages, err = c.countPDF(ctx, data, d.Options, pageLimit)
+	return res, err
+}
+
+// CountDelimited reads a classified CSV or TSV without buffering the upload.
+func (c *Counter) CountDelimited(ctx context.Context, file io.ReaderAt, size int64, mime string) (Result, error) {
+	opts := c.settings.options()
+	res := Result{MIME: mime, Supported: true}
+	if size <= 0 {
+		return res, fmt.Errorf("empty upload")
+	}
+	pdf, text, err := xlsx.LayoutDelimited(ctx, file, size, mime, opts)
+	if err != nil {
+		return res, err
+	}
+	if text != nil {
+		res.Pages = len(text.Pages)
+		return res, nil
+	}
+	res.Pages, err = c.countPDF(ctx, pdf, opts, opts.RenderedPageCap())
+	return res, err
+}
+
+func (c *Counter) countPDF(ctx context.Context, data []byte, opts extraction.Options, pageLimit int) (int, error) {
 	// PDFium uses a single WebAssembly runtime per pool. Serializing access
 	// keeps its lazy function type cache local and avoids concurrent writes.
 	c.readerMu.Lock()
 	defer c.readerMu.Unlock()
 	if c.pool == nil {
+		var err error
 		c.pool, err = webassembly.Init(webassembly.Config{MaxTotal: 1, MaxIdle: 1})
 		if err != nil {
-			return res, err
+			return 0, err
 		}
 	}
-	res.Pages, err = pdfpages.Count(ctx, c.pool, data, d.Options.MaxPageLengthInches, pageLimit)
-	return res, err
+	return pdfpages.Count(ctx, c.pool, data, opts.MaxPageLengthInches, pageLimit)
 }
