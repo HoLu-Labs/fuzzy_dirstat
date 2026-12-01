@@ -18,7 +18,6 @@ import (
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/render/xlsx"
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/webassembly"
-	"github.com/tetratelabs/wazero"
 )
 
 // Renderers returns the ordered document layouts used by ingest and offline counting.
@@ -36,9 +35,8 @@ type Result struct {
 type Counter struct {
 	settings  Settings
 	renderers []extraction.Renderer
-	once      sync.Once
+	readerMu  sync.Mutex
 	pool      pdfium.Pool
-	initErr   error
 }
 
 func NewCounter(s Settings) (*Counter, error) {
@@ -47,8 +45,6 @@ func NewCounter(s Settings) (*Counter, error) {
 	}
 	return &Counter{settings: s, renderers: Renderers()}, nil
 }
-
-var compiledPDFium = wazero.NewCompilationCache()
 
 func (c *Counter) Close() error {
 	if c.pool != nil {
@@ -101,11 +97,15 @@ func (c *Counter) Count(ctx context.Context, name string, data []byte) (Result, 
 			return res, err
 		}
 	}
-	c.once.Do(func() {
-		c.pool, c.initErr = webassembly.Init(webassembly.Config{MaxTotal: 2, MaxIdle: 1, RuntimeConfig: wazero.NewRuntimeConfig().WithCompilationCache(compiledPDFium)})
-	})
-	if c.initErr != nil {
-		return res, c.initErr
+	// PDFium uses a single WebAssembly runtime per pool. Serializing access
+	// keeps its lazy function type cache local and avoids concurrent writes.
+	c.readerMu.Lock()
+	defer c.readerMu.Unlock()
+	if c.pool == nil {
+		c.pool, err = webassembly.Init(webassembly.Config{MaxTotal: 1, MaxIdle: 1})
+		if err != nil {
+			return res, err
+		}
 	}
 	res.Pages, err = pdfpages.Count(ctx, c.pool, data, d.Options.MaxPageLengthInches, pageLimit)
 	return res, err

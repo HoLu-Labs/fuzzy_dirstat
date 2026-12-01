@@ -2,15 +2,13 @@ module github.com/HoLu-Labs/fuzzy_dirstat/pagination
 
 go 1.25.5
 
-require (
-	github.com/tetratelabs/wazero v1.12.0
-	golang.org/x/net v0.57.0
-)
+require golang.org/x/net v0.57.0
 
 require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/richardlehane/msoleps v1.0.6 // indirect
+	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/xuri/efp v0.0.1 // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
