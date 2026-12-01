@@ -19,6 +19,7 @@ var version = "dev"
 
 func main() {
 	pages.DispatchWorker()
+	numWorkers := flag.Int("num-workers", scan.DefaultWorkers, "number of files to process in parallel")
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
 	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")
@@ -40,6 +41,10 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
+	if err := scan.ValidateWorkers(*numWorkers); err != nil {
+		fmt.Fprintln(os.Stderr, "dirstat:", err)
+		os.Exit(2)
+	}
 	root := flag.Arg(0)
 	info, err := os.Stat(root)
 	if err != nil {
@@ -56,7 +61,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(2)
 	}
-	sum, err := runScan(root, scan.Options{Hidden: *hidden, ByDir: *byDir, Settings: &settings})
+	sum, err := runScan(root, scan.Options{Workers: *numWorkers, Hidden: *hidden, ByDir: *byDir, Settings: &settings})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(1)

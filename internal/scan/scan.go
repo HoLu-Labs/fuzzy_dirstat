@@ -2,8 +2,10 @@
 package scan
 
 import (
+	"fmt"
 	"io/fs"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -13,8 +15,20 @@ import (
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
 )
 
+const DefaultWorkers = 2
+
+// ValidateWorkers bounds the number of decoder processes started for one scan.
+func ValidateWorkers(n int) error {
+	limit := max(DefaultWorkers, runtime.NumCPU())
+	if n < 1 || n > limit {
+		return fmt.Errorf("--num-workers must be between 1 and %d", limit)
+	}
+	return nil
+}
+
 // Options controls a scan.
 type Options struct {
+	Workers  int // number of parallel file layouts; zero uses DefaultWorkers
 	Settings *pagination.Settings
 	Progress *Progress // optional counters for this run; supply a fresh value
 	Hidden   bool      // include dotfiles and dot-directories
@@ -120,7 +134,14 @@ func Run(root string, opts Options) (*Summary, error) {
 	if err := settings.Validate(); err != nil {
 		return nil, err
 	}
-	var counters [2]*pages.Worker
+	n := opts.Workers
+	if n == 0 {
+		n = DefaultWorkers
+	}
+	if err := ValidateWorkers(n); err != nil {
+		return nil, err
+	}
+	counters := make([]*pages.Worker, n)
 	for i := range counters {
 		counter, err := pages.NewWorker(settings)
 		if err != nil {

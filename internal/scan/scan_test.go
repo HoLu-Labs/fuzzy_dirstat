@@ -109,7 +109,7 @@ func TestRun(t *testing.T) {
 
 func TestRunHidden(t *testing.T) {
 	root := buildTree(t)
-	sum, err := Run(root, Options{Hidden: true})
+	sum, err := Run(root, Options{Hidden: true, Workers: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

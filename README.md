@@ -105,11 +105,18 @@ Flags:
   --hidden   include dotfiles and dot-directories (skipped by default)
   --fds-settings <file>  read a local FDS settings JSON export
   --version  print dirstat and reference FDS versions
+  --num-workers <n>  process up to n files in parallel (default 2)
   -v         list files that failed page counting
 ```
 
 `dirstat` always scans recursively: the numbers cover `<path>` and every
 subdirectory below it.
+
+For example, `dirstat --num-workers 4 ~/Documents` counts up to four files at once.
+Each file uses one worker. Additional workers can help when several documents
+need layout at the same time. They also increase peak memory and disk activity.
+The maximum is the number of logical CPUs visible to dirstat, with at least
+two workers available on every machine.
 
 ### JSON output
 
@@ -172,7 +179,7 @@ still fail when the file is ingested.
 - Hidden files and directories (names starting with `.`, e.g. `.DS_Store`,
   `.git`) are skipped unless `--hidden` is passed.
 - Symlinks are not followed; only regular files are counted.
-- Two isolated workers count pages. Large CSV and TSV files, including delimited
+- Isolated workers count pages. Large CSV and TSV files, including delimited
   text files, are read a record at a time. Other supported formats use an input
   buffer limited to 512 MiB per file. Each worker targets 768 MiB of Go memory
   and exits if its sampled usage exceeds 1.5 GiB. If a worker exits during
