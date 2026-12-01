@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"text/tabwriter"
+	"time"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/scan"
@@ -20,6 +21,7 @@ var version = "dev"
 func main() {
 	pages.DispatchWorker()
 	numWorkers := flag.Int("num-workers", scan.DefaultWorkers, "number of files to process in parallel")
+	htmlOut := flag.Bool("html", false, "emit a self-contained HTML report")
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
 	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")
@@ -35,6 +37,11 @@ func main() {
 	if *showVersion {
 		fmt.Printf("dirstat %s (FDS %s)\n", version, pagination.ReferenceVersion)
 		return
+	}
+
+	if *htmlOut && *jsonOut {
+		fmt.Fprintln(os.Stderr, "dirstat: choose one output format (--html or --json)")
+		os.Exit(2)
 	}
 
 	if flag.NArg() != 1 {
@@ -67,6 +74,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *htmlOut {
+		if err := renderHTML(os.Stdout, sum, settings, *verbose, *hidden, time.Now()); err != nil {
+			fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")

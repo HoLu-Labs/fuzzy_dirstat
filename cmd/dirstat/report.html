@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Folder}} · Document sizing report</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; color: #182e32; background: #f5f6f1; font: 1rem/1.5 "Inter", system-ui, sans-serif }
+main { max-width: 64rem; margin: auto; padding: 3rem clamp(1rem, 5vw, 4rem) }
+header { border-top: 4px solid #245952; padding-top: 1rem }
+h1, h2, p, dl, dd { margin: 0 }
+h1, .number { font-family: "Spectral", Georgia, serif; font-weight: 500 }
+h1 { font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.18; margin: .5rem 0; overflow-wrap: anywhere }
+h2 { margin: 2rem 0 .65rem; font-size: 1.18rem }
+.sub, dt { color: #415757 }
+.totals { display: flex; flex-wrap: wrap; gap: 1rem 4rem; background: #e2ede6; border-left: .25rem solid #367366; padding: 1.2rem 1.5rem; margin-top: 1.4rem }
+.number { font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.2; font-variant-numeric: lining-nums tabular-nums }
+.inventory { display: flex; flex-wrap: wrap; gap: .65rem 2rem; padding: .9rem 0; border-bottom: 1px solid #c4ceca }
+.inventory div { display: flex; gap: .45rem }
+.notice { margin-top: .8rem; color: #6c430b }
+.scroll { overflow-x: auto }
+table { width: 100%; border-collapse: collapse; font-size: .94rem }
+th, td { padding: .55rem .65rem; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid #d3dad6 }
+thead th { background: #e9eee9; font-weight: 600 }
+th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere }
+tbody th { font-weight: 500 }
+details { margin-top: 1.4rem; border-top: 1px solid #c4ceca; padding-top: .8rem }
+summary { cursor: pointer; font-weight: 600 }
+pre { padding: 1rem; background: #e9eee9; overflow-x: auto; font-size: .85rem }
+li { overflow-wrap: anywhere; margin: .6rem 0 }
+footer { margin-top: 2rem; color: #415757; font-size: .88rem }
+@media print {
+  body { background: white; color: black }
+  main { padding: 0; max-width: none }
+  .scroll, pre { overflow: visible }
+  tr, .totals { break-inside: avoid }
+  h2 { break-after: avoid }
+}
+</style>
+</head>
+<body><main>
+<header>
+<p class="sub">Document sizing report</p>
+<h1>{{.Folder}}</h1>
+<p class="sub">Scan completed <time datetime="{{.Date}}">{{.DisplayDate}}</time></p>
+</header>
+<dl class="totals">
+  <div><dt>Counted FDS pages</dt><dd class="number">{{group .Pages}}</dd></div>
+  <div><dt>Files with unknown page counts</dt><dd class="number">{{group .UnknownPages}}</dd></div>
+</dl>
+{{if .UnknownPages}}<p class="notice">Files with unknown page counts are excluded from the page total.</p>{{end}}
+{{if .WalkErrors}}<p class="notice">Scan errors while listing entries: {{group .WalkErrors}}. The inventory may be incomplete.</p>{{end}}
+<dl class="inventory">
+  <div><dt>Files</dt><dd>{{group .Documents}}</dd></div>
+  <div><dt>Folders</dt><dd>{{group .Folders}}</dd></div>
+  <div><dt>Size</dt><dd>{{size .Bytes}}</dd></div>
+  {{if .Sheets}}<div><dt>Excel worksheets</dt><dd>{{group .Sheets}}</dd></div>{{end}}
+</dl>
+<h2 id="types">By file type</h2>
+{{if .Types}}<div class="scroll"><table aria-labelledby="types">
+<thead><tr><th>Type</th><th>Files</th><th>Counted pages</th><th>Files with unknown pages</th>{{if .Sheets}}<th>Sheets</th>{{end}}<th>Size</th></tr></thead>
+<tbody>{{range .Types}}<tr><th scope="row">{{.Label}}</th><td>{{group .Files}}</td><td>{{group .Pages}}</td><td>{{group .UnknownPages}}</td>{{if $.Sheets}}<td>{{group .Sheets}}</td>{{end}}<td>{{size .Bytes}}</td></tr>{{end}}</tbody>
+</table></div>{{else}}<p>No files in the scan inventory.</p>{{end}}
+{{if .Dirs}}<h2 id="folders">By folder</h2>
+<div class="scroll"><table aria-labelledby="folders">
+<thead><tr><th>Folder</th><th>Files</th><th>Counted pages</th><th>Files with unknown pages</th><th>Size</th></tr></thead>
+<tbody>{{range .Dirs}}<tr><th scope="row">{{.Name}}</th><td>{{group .Files}}</td><td>{{group .Pages}}</td><td>{{group .UnknownPages}}</td><td>{{size .Bytes}}</td></tr>{{end}}</tbody>
+</table></div>{{end}}
+{{if and .Verbose .Errors}}<h2>Scan errors</h2><ul>{{range .Errors}}<li><strong>{{.Path}}</strong><br>{{.Err}}</li>{{end}}</ul>{{end}}
+<details><summary>Page-count settings</summary>
+<p>Hidden entries {{if .Hidden}}included{{else}}excluded{{end}}. PDF page limit (<code>FUZZYDS_PDF_MAX_PAGES</code>): {{.PDFLimit}}.</p>
+<pre>{{.Settings}}</pre>
+{{if .LayoutVersion}}<p>Pagination module <code>{{.LayoutVersion}}</code></p>{{end}}
+</details>
+<footer>dirstat {{.Build}} · Reference FDS {{.FDS}}</footer>
+</main></body></html>

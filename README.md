@@ -100,6 +100,7 @@ dirstat <version> (FDS <reference version>)
 dirstat [flags] <path>
 
 Flags:
+  --html     emit a self-contained HTML report
   --json     emit JSON instead of a table (for scripting)
   --by-dir   also print a rollup per immediate subdirectory
   --hidden   include dotfiles and dot-directories (skipped by default)
@@ -117,6 +118,20 @@ Each file uses one worker. Additional workers can help when several documents
 need layout at the same time. They also increase peak memory and disk activity.
 The maximum is the number of logical CPUs visible to dirstat, with at least
 two workers available on every machine.
+
+### HTML report
+
+Save the report outside the folder being scanned so the shell does not add the
+output file to the inventory. On macOS, for example:
+
+```sh
+dirstat --html --by-dir ~/Documents > /tmp/dirstat-report.html
+open /tmp/dirstat-report.html
+```
+
+The report opens offline. It includes counted FDS pages, unknown counts, file
+types, the scan date, tool versions and effective page-count settings. Use
+`--by-dir` to include folder names and `-v` to include error paths and messages.
 
 ### JSON output
 
