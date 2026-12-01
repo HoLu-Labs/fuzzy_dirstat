@@ -46,29 +46,38 @@ func decodeFrames(data []byte, mime string, maxPages int) ([]frame, error) {
 		return []frame{{img: img, xDPI: xDPI, yDPI: yDPI}}, nil
 	}
 
+	var frames []frame
+	err := visitTIFF(data, maxPages, func(p tiffPage) error {
+		img, err := decodeTIFFPage(data, p)
+		if err == nil {
+			frames = append(frames, frame{img: img, xDPI: p.xDPI, yDPI: p.yDPI})
+		}
+		return err
+	})
+	return frames, err
+}
+
+func visitTIFF(data []byte, maxPages int, visit func(tiffPage) error) error {
 	pages, err := walkTIFF(data)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(pages) > maxPages {
-		return nil, &extraction.DocumentTooLargeError{
+		return &extraction.DocumentTooLargeError{
 			Limit:      extraction.LimitMaxPages,
 			LimitValue: int64(maxPages),
 			Observed:   int64(len(pages)),
 		}
 	}
-	frames := make([]frame, 0, len(pages))
 	for i, p := range pages {
 		if err := checkPixels(p.width, p.height, fmt.Sprintf("page %d", i+1)); err != nil {
-			return nil, err
+			return err
 		}
-		img, err := decodeTIFFPage(data, p)
-		if err != nil {
-			return nil, fmt.Errorf("page %d: %w", i+1, err)
+		if err := visit(p); err != nil {
+			return fmt.Errorf("page %d: %w", i+1, err)
 		}
-		frames = append(frames, frame{img: img, xDPI: p.xDPI, yDPI: p.yDPI})
 	}
-	return frames, nil
+	return nil
 }
 
 func checkPixels(w, h int, subject string) error {

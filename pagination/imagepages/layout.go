@@ -15,6 +15,20 @@ type Page struct {
 	Axis       extraction.Axis
 }
 
+func frameSlices(width, height int, xDPI, yDPI float64, opts extraction.Options) (float64, float64, extraction.Axis, []extraction.Slice) {
+	if xDPI <= 0 || yDPI <= 0 {
+		xDPI, yDPI = float64(opts.RenderDPI), float64(opts.RenderDPI)
+	}
+	wIn, hIn := float64(width)/xDPI, float64(height)/yDPI
+	length, breadth := hIn, wIn
+	axis := extraction.AxisVertical
+	if wIn > hIn {
+		axis, length, breadth = extraction.AxisHorizontal, wIn, hIn
+	}
+	slices := extraction.PlanSlices(length, breadth, float64(opts.MaxPageLengthInches))
+	return xDPI, yDPI, axis, slices
+}
+
 // planPages turns frames into logical pages, cutting a frame along its
 // longer axis when its physical length exceeds the maximum and its shorter
 // side fits it. Physical size comes from the declared resolution; without
@@ -22,17 +36,8 @@ type Page struct {
 // one pixel per source pixel.
 func planPages(frames []frame, opts extraction.Options) (logical []Page, cut bool) {
 	for fi, f := range frames {
-		xDPI, yDPI := f.xDPI, f.yDPI
-		if xDPI <= 0 || yDPI <= 0 {
-			xDPI, yDPI = float64(opts.RenderDPI), float64(opts.RenderDPI)
-		}
 		b := f.img.Bounds()
-		wIn, hIn := float64(b.Dx())/xDPI, float64(b.Dy())/yDPI
-		axis, length, breadth := extraction.AxisVertical, hIn, wIn
-		if wIn > hIn {
-			axis, length, breadth = extraction.AxisHorizontal, wIn, hIn
-		}
-		slices := extraction.PlanSlices(length, breadth, float64(opts.MaxPageLengthInches))
+		xDPI, yDPI, axis, slices := frameSlices(b.Dx(), b.Dy(), f.xDPI, f.yDPI, opts)
 		if slices == nil {
 			lp := Page{Image: f.img, XDPI: xDPI, YDPI: yDPI}
 			// Once an earlier frame was cut, page numbers and frame
@@ -74,8 +79,38 @@ func Layout(data []byte, mime string, opts extraction.Options, maxPages int) ([]
 		return nil, 0, false, err
 	}
 	pages, cut := planPages(frames, opts)
-	if len(pages) > maxPages {
-		return nil, 0, false, &extraction.DocumentTooLargeError{Limit: extraction.LimitMaxPages, LimitValue: int64(maxPages), Observed: int64(len(pages)), Subject: "the document after cutting long pages"}
+	if err := checkLogicalPages(len(pages), maxPages); err != nil {
+		return nil, 0, false, err
 	}
 	return pages, len(frames), cut, nil
+}
+
+func checkLogicalPages(n, limit int) error {
+	if n > limit {
+		return &extraction.DocumentTooLargeError{Limit: extraction.LimitMaxPages, LimitValue: int64(limit), Observed: int64(n), Subject: "the document after cutting long pages"}
+	}
+	return nil
+}
+
+// CountTIFF validates frames one at a time and applies ingest's slice plan.
+// A quote needs the dimensions and a readable image, but never its cropped pixels.
+func CountTIFF(data []byte, opts extraction.Options, maxPages int) (int, error) {
+	total := 0
+	err := visitTIFF(data, maxPages, func(p tiffPage) error {
+		if !validFaxStrips(data, p) {
+			if _, err := decodeTIFFPage(data, p); err != nil {
+				return err
+			}
+		}
+		_, _, _, slices := frameSlices(p.width, p.height, p.xDPI, p.yDPI, opts)
+		total += max(1, len(slices))
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := checkLogicalPages(total, maxPages); err != nil {
+		return 0, err
+	}
+	return total, nil
 }

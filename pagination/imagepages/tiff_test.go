@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
+	"os"
 	"strings"
 	"testing"
 
@@ -205,5 +207,39 @@ func TestDecodeTIFFPageNamesUnsupportedCompression(t *testing.T) {
 	_, err = decodeTIFFPage(data, pages[0])
 	if !errors.Is(err, extraction.ErrMalformedDocument) || !strings.Contains(err.Error(), "JPEG") {
 		t.Fatalf("err = %v, want a malformed-document error naming JPEG", err)
+	}
+}
+
+func TestCountTIFFMatchesDecodedLayout(t *testing.T) {
+	for _, codec := range []string{"group3", "group4"} {
+		data, err := os.ReadFile("testdata/" + codec + ".tif")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages, err := walkTIFF(data)
+		if err != nil || len(pages) != 1 || !validFaxStrips(data, pages[0]) {
+			t.Fatalf("%s: fixture did not exercise strip validation: %v", codec, err)
+		}
+		// Both fixtures put the first compressed strip directly after the header.
+		broken := bytes.Clone(data)
+		clear(broken[8:32])
+		if validFaxStrips(broken, pages[0]) {
+			t.Fatal("accepted broken " + codec + " stream")
+		}
+		for _, b := range [][]byte{data, broken} {
+			for _, limit := range []int{1, 100} {
+				opts := extraction.Options{MaxPageLengthInches: 10, RenderDPI: 200}
+				full, _, _, wantErr := Layout(b, "image/tiff", opts, limit)
+				n, err := CountTIFF(b, opts, limit)
+				if n != len(full) || fmt.Sprint(err) != fmt.Sprint(wantErr) {
+					t.Fatalf("%s: count (%d, %v), full layout (%d, %v)", codec, n, err, len(full), wantErr)
+				}
+			}
+		}
+	}
+
+	multi := buildTIFF(t, testPage{w: 20, h: 30}, testPage{w: 10, h: 5, subfile: subfileReduced}, testPage{w: 20, h: 70})
+	if n, err := CountTIFF(multi, extraction.Options{RenderDPI: 200}, 2); n != 2 || err != nil {
+		t.Fatalf("multi-frame fallback: %d pages, %v", n, err)
 	}
 }

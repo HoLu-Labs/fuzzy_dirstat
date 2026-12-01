@@ -6,6 +6,7 @@ package detect
 import (
 	"archive/zip"
 	"bytes"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -59,7 +60,7 @@ const (
 // workbook, and then it is a bare zip that no renderer claims.
 func Detect(data []byte, filename string) string {
 	m := mimetype.Detect(data)
-	base := strings.TrimSpace(strings.SplitN(m.String(), ";", 2)[0])
+	base := baseType(m)
 	ext := strings.ToLower(filepath.Ext(filename))
 	if base == MIMEOLEStorage {
 		return refineOLE(data, ext)
@@ -83,6 +84,30 @@ func Detect(data []byte, filename string) string {
 		}
 	}
 	return base
+}
+
+func baseType(m *mimetype.MIME) string {
+	return strings.TrimSpace(strings.SplitN(m.String(), ";", 2)[0])
+}
+
+// Probe uses the same sniffer as Detect, reading only its signature window.
+// An empty result means the container directory or text body can refine the
+// classification, so callers must use Detect on the whole file.
+func Probe(r io.Reader, filename string) (string, error) {
+	m, err := mimetype.DetectReader(r)
+	if err != nil {
+		return "", err
+	}
+	base := baseType(m)
+	if base == MIMEZip || base == MIMEOLEStorage {
+		return "", nil
+	}
+	if isText(m) || base == "application/octet-stream" || base == "" {
+		if textTypeByExtension(strings.ToLower(filepath.Ext(filename))) != "" {
+			return "", nil
+		}
+	}
+	return base, nil
 }
 
 // isText reports whether the sniffed type is text/plain or one of its

@@ -52,40 +52,53 @@ func (r *Renderer) SupportedFormats(opts extraction.Options) []extraction.Format
 	}
 }
 
-func (r *Renderer) RenderPDF(ctx context.Context, doc extraction.Document) ([]byte, []string, error) {
+func paragraphs(doc extraction.Document) ([]string, pdfwriter.Style, error) {
 	if len(doc.Data) > maxBytes {
-		return nil, nil, &extraction.DocumentTooLargeError{
-			Limit:      extraction.LimitMaxTextBytes,
-			LimitValue: maxBytes,
-			Observed:   int64(len(doc.Data)),
+		return nil, pdfwriter.Style{}, &extraction.DocumentTooLargeError{
+			Limit: extraction.LimitMaxTextBytes, LimitValue: maxBytes, Observed: int64(len(doc.Data)),
 		}
 	}
-	w := pdfwriter.New(ctx, doc.Options.RenderedPageCap())
 	if doc.MIME == "text/html" {
-		paras, err := HTMLParagraphs(doc.Data)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, p := range paras {
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			w.Paragraph(p, pdfwriter.Body)
-		}
-	} else {
-		text := sanitize(string(doc.Data))
-		for _, line := range strings.Split(text, "\n") {
-			if err := ctx.Err(); err != nil {
-				return nil, nil, err
-			}
-			w.Paragraph(line, pdfwriter.MonoS)
-		}
+		body, err := HTMLParagraphs(doc.Data)
+		return body, pdfwriter.Body, err
 	}
-	pdf, err := w.Bytes()
+	return strings.Split(sanitize(string(doc.Data)), "\n"), pdfwriter.MonoS, nil
+}
+
+func (r *Renderer) RenderPDF(ctx context.Context, doc extraction.Document) ([]byte, []string, error) {
+	body, style, err := paragraphs(doc)
 	if err != nil {
 		return nil, nil, err
 	}
-	return pdf, nil, nil
+	w := pdfwriter.New(ctx, doc.Options.RenderedPageCap())
+	for _, p := range body {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		w.Paragraph(p, style)
+	}
+	pdf, err := w.Bytes()
+	return pdf, nil, err
+}
+
+// CountPages lays out the same paragraphs without serializing a PDF. Keep
+// the full render for supplementary characters (the PDF font subsetter
+// uses a 16-bit CID map) and settings that could slice a rendered page.
+func (r *Renderer) CountPages(ctx context.Context, doc extraction.Document) (pages int, handled bool, err error) {
+	if limit := doc.Options.MaxPageLengthInches; limit > 0 && limit < pdfwriter.PageHeightInches {
+		return 0, false, nil
+	}
+	body, style, err := paragraphs(doc)
+	if err != nil {
+		return 0, true, err
+	}
+	for _, p := range body {
+		if strings.IndexFunc(p, func(r rune) bool { return r > 0xffff }) >= 0 {
+			return 0, false, nil
+		}
+	}
+	n, err := pdfwriter.CountParagraphPages(ctx, doc.Options.RenderedPageCap(), body, style)
+	return n, true, err
 }
 
 func sanitize(s string) string {

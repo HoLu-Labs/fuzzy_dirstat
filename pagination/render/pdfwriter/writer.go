@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/extraction"
@@ -23,8 +24,10 @@ import (
 
 const (
 	pageW, pageH = 612.0, 792.0 // US Letter in points
-	margin       = 54.0         // 0.75 in
-	usableW      = pageW - 2*margin
+	// PageHeightInches is the long side of each rendered Letter page.
+	PageHeightInches = pageH / 72
+	margin           = 54.0 // 0.75 in
+	usableW          = pageW - 2*margin
 	// maxColWidth keeps one wide cell from swallowing the row.
 	maxColWidth = 180.0
 	minColWidth = 36.0
@@ -61,8 +64,9 @@ const ctxEvery = 64
 // caps on the input the renderers enforce before layout (max_text_bytes on
 // text, max_cells on a workbook's grid).
 type Writer struct {
-	pdf *fpdf.Fpdf
-	ctx context.Context
+	pdf         *fpdf.Fpdf
+	measureOnly bool
+	ctx         context.Context
 	// maxPages caps the render; beyond it the document is refused rather
 	// than producing a multi-thousand-page PDF from a runaway spreadsheet.
 	// Every renderer built on this writer publishes it as limits.max_pages.
@@ -80,6 +84,13 @@ type Writer struct {
 // cap (extraction.Options.RenderedPageCap); ctx is checked as long loops
 // run, and cancelling it stops the layout.
 func New(ctx context.Context, maxPages int) *Writer {
+	pdf := newPDF()
+	pdf.AddPage()
+	pdf.SetXY(margin, margin)
+	return &Writer{pdf: pdf, ctx: ctx, maxPages: maxPages, pages: 1}
+}
+
+func newPDF() *fpdf.Fpdf {
 	pdf := fpdf.New("P", "pt", "Letter", "")
 	pdf.SetMargins(margin, margin, margin)
 	pdf.SetAutoPageBreak(false, margin)
@@ -88,9 +99,32 @@ func New(ctx context.Context, maxPages int) *Writer {
 	pdf.AddUTF8FontFromBytes("sans", "", bytes.Clone(fonts.Sans))
 	pdf.AddUTF8FontFromBytes("mono", "", bytes.Clone(fonts.Mono))
 	pdf.SetCellMargin(0)
-	pdf.AddPage()
+	return pdf
+}
+
+// A measuring PDF never opens a page or writes a glyph. Only its font
+// selection and cursor change, so its parsed font metrics can be reused.
+var measures = sync.Pool{New: func() any { return newPDF() }}
+
+func CountParagraphPages(ctx context.Context, maxPages int, body []string, style Style) (int, error) {
+	pdf := measures.Get().(*fpdf.Fpdf)
 	pdf.SetXY(margin, margin)
-	return &Writer{pdf: pdf, ctx: ctx, maxPages: maxPages, pages: 1}
+	w := Writer{pdf: pdf, ctx: ctx, maxPages: maxPages, pages: 1, measureOnly: true}
+	for _, p := range body {
+		if err := ctx.Err(); err != nil {
+			measures.Put(pdf)
+			return 0, err
+		}
+		w.Paragraph(p, style)
+	}
+	if err := pdf.Error(); err != nil {
+		return 0, fmt.Errorf("%w: %v", extraction.ErrRenderFailed, err)
+	}
+	measures.Put(pdf)
+	if err := w.Err(); err != nil {
+		return 0, err
+	}
+	return w.pages, nil
 }
 
 // Err reports why the document cannot be produced: the context's error if
@@ -169,7 +203,7 @@ func (w *Writer) newPage() {
 		return
 	}
 	w.pages++
-	if !w.overflowed() {
+	if !w.measureOnly && !w.overflowed() {
 		w.pdf.AddPage()
 	}
 	w.pdf.SetXY(margin, margin)
@@ -230,7 +264,7 @@ func (w *Writer) Placeholder(label string) {
 func (w *Writer) writeLine(x float64, line string, lh float64) {
 	y := w.pdf.GetY()
 	_, size := w.pdf.GetFontSize()
-	if line != "" && !w.overflowed() {
+	if line != "" && !w.measureOnly && !w.overflowed() {
 		w.pdf.Text(x, y+size, line)
 	}
 	w.pdf.SetXY(margin, y+lh)

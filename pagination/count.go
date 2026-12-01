@@ -62,7 +62,10 @@ func (c *Counter) Count(ctx context.Context, name string, data []byte) (Result, 
 	pageLimit := c.settings.PDFMaxPages
 	var err error
 	switch d.MIME {
-	case "image/tiff", "image/png", "image/jpeg":
+	case "image/tiff":
+		res.Pages, err = imagepages.CountTIFF(data, d.Options, pageLimit)
+		return res, err
+	case "image/png", "image/jpeg":
 		pages, _, _, err := imagepages.Layout(data, d.MIME, d.Options, pageLimit)
 		res.Pages = len(pages)
 		return res, err
@@ -80,6 +83,12 @@ func (c *Counter) Count(ctx context.Context, name string, data []byte) (Result, 
 			return res, nil
 		}
 		pageLimit = d.Options.RenderedPageCap()
+		if prose, ok := renderer.(*text.Renderer); ok {
+			if pages, handled, err := prose.CountPages(ctx, d); handled {
+				res.Pages = pages
+				return res, err
+			}
+		}
 		if grid, ok := renderer.(*xlsx.Renderer); ok {
 			var laidOut *extraction.Result
 			data, laidOut, _, res.Sheets, err = grid.LayoutWorkbook(ctx, d)
