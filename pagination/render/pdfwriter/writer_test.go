@@ -1,8 +1,10 @@
 package pdfwriter
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/render/fonts"
 	"strconv"
 	"strings"
 	"testing"
@@ -215,5 +217,30 @@ func TestCancellationAfterTheLayoutIsReported(t *testing.T) {
 	cancel()
 	if _, err := w.Bytes(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+func TestConcurrentRendersPreserveFontData(t *testing.T) {
+	sans, mono := bytes.Clone(fonts.Sans), bytes.Clone(fonts.Mono)
+	start := make(chan struct{})
+	done := make(chan error, 4)
+	for range 4 {
+		go func() {
+			w := New(context.Background(), 10)
+			w.Paragraph("hello world", Body)
+			w.Paragraph("monospace 123", MonoS)
+			<-start
+			_, err := w.Bytes()
+			done <- err
+		}()
+	}
+	close(start)
+	for range 4 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !bytes.Equal(sans, fonts.Sans) || !bytes.Equal(mono, fonts.Mono) {
+		t.Fatal("PDF output modified a shared font")
 	}
 }

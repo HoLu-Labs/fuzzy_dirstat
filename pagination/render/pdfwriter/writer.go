@@ -83,8 +83,10 @@ func New(ctx context.Context, maxPages int) *Writer {
 	pdf := fpdf.New("P", "pt", "Letter", "")
 	pdf.SetMargins(margin, margin, margin)
 	pdf.SetAutoPageBreak(false, margin)
-	pdf.AddUTF8FontFromBytes("sans", "", fonts.Sans)
-	pdf.AddUTF8FontFromBytes("mono", "", fonts.Mono)
+	// fpdf mutates font bytes while subsetting them in Output. Each
+	// document needs its own backing arrays, including concurrent renders.
+	pdf.AddUTF8FontFromBytes("sans", "", bytes.Clone(fonts.Sans))
+	pdf.AddUTF8FontFromBytes("mono", "", bytes.Clone(fonts.Mono))
 	pdf.SetCellMargin(0)
 	pdf.AddPage()
 	pdf.SetXY(margin, margin)
