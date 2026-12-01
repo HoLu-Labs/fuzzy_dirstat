@@ -27,9 +27,8 @@ Direct pushes to `main` are blocked - all changes go through pull requests.
 
 ## Adding support for a new file type
 
-Most contributions land in `internal/pages`: add the extension to the table in
-`pages.go`, implement a counter if the format carries page information, and
-add a test with an in-test generated fixture (see `pages_test.go` - no binary
-fixtures in the repo, please). If a format has no reliable page metadata,
-report pages as unknown rather than guessing; the pages total must never be
-inflated.
+FDS and dirstat share the versioned `pagination` module. Make changes to
+detection or layout there, exercise them against FDS ingest, and run the
+module tests as well as the CLI tests. Use generated synthetic documents
+for fixtures. Update the pinned package version in both consumers when
+releasing changes to the rules.

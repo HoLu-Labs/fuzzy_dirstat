@@ -4,18 +4,19 @@ package scan
 import (
 	"io/fs"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/internal/pages"
+	"github.com/HoLu-Labs/fuzzy_dirstat/pagination"
 )
 
 // Options controls a scan.
 type Options struct {
-	Hidden bool // include dotfiles and dot-directories
-	ByDir  bool // collect per-immediate-subdirectory rollups
+	Settings *pagination.Settings
+	Hidden   bool // include dotfiles and dot-directories
+	ByDir    bool // collect per-immediate-subdirectory rollups
 }
 
 // TypeStats aggregates one document type.
@@ -61,8 +62,6 @@ type job struct {
 	path   string
 	topDir string // immediate subdirectory of root ("" for files directly in root)
 	size   int64
-	label  string
-	kind   pages.Kind
 }
 
 type outcome struct {
@@ -79,6 +78,15 @@ func isHidden(name string) bool {
 // Walk errors and unparsable files are recorded in Summary.Errors; they never
 // abort the scan.
 func Run(root string, opts Options) (*Summary, error) {
+	settings := pagination.Defaults()
+	if opts.Settings != nil {
+		settings = *opts.Settings
+	}
+	counter, err := pagination.NewCounter(settings)
+	if err != nil {
+		return nil, err
+	}
+	defer counter.Close()
 	sum := &Summary{Root: root}
 	byType := map[string]*TypeStats{}
 	byDir := map[string]*DirStats{}
@@ -87,12 +95,13 @@ func Run(root string, opts Options) (*Summary, error) {
 	outcomes := make(chan outcome, 256)
 
 	var workers sync.WaitGroup
-	for i := 0; i < runtime.NumCPU(); i++ {
+	// Each layout can hold a decoded workbook or scan in memory.
+	for range 2 {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			for j := range jobs {
-				res, err := pages.Count(j.path, j.kind)
+				res, err := pages.Count(counter, j.path)
 				outcomes <- outcome{job: j, res: res, err: err}
 			}
 		}()
@@ -103,10 +112,10 @@ func Run(root string, opts Options) (*Summary, error) {
 		defer close(collectorDone)
 		for o := range outcomes {
 			j := o.job
-			ts := byType[j.label]
+			ts := byType[o.res.Label]
 			if ts == nil {
-				ts = &TypeStats{Label: j.label}
-				byType[j.label] = ts
+				ts = &TypeStats{Label: o.res.Label}
+				byType[o.res.Label] = ts
 			}
 			ts.Files++
 			ts.Bytes += j.size
@@ -131,7 +140,7 @@ func Run(root string, opts Options) (*Summary, error) {
 			if o.err != nil {
 				sum.Errors = append(sum.Errors, FileError{Path: j.path, Err: o.err.Error()})
 			}
-			if o.err != nil || !o.res.Known {
+			if o.err != nil {
 				ts.UnknownPages++
 				sum.UnknownPages++
 				if ds != nil {
@@ -181,8 +190,8 @@ func Run(root string, opts Options) (*Summary, error) {
 		if i := strings.IndexByte(rel, filepath.Separator); i >= 0 {
 			topDir = rel[:i]
 		}
-		label, kind := pages.Classify(path)
-		jobs <- job{path: path, topDir: topDir, size: info.Size(), label: label, kind: kind}
+
+		jobs <- job{path: path, topDir: topDir, size: info.Size()}
 		return nil
 	})
 	close(jobs)

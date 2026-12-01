@@ -15,27 +15,27 @@ Directory: /Users/you/data/sample_docs
 
   Documents: 10
   Folders:   3
-  Pages:     30
-  Sheets:    3 (Excel, counted as pages)
+  Pages:     34
+  Sheets:    3 (Excel worksheets)
   Size:      12.4 KiB
   Pages unknown for 1 file(s) (not included in the pages total)
 
   TYPE           FILES  %      PAGES  SHEETS  SIZE
   PDF            3      30.0%  17             2.1 KiB
-  Excel          1      10.0%  3      3       251 B
+  Excel          1      10.0%  6      3       251 B
   Image          1      10.0%  1              4.9 KiB
   Other (.zip)   1      10.0%  0              2.0 KiB
   TIFF           1      10.0%  5              38 B
-  Text           1      10.0%  0              11 B
+  Text           1      10.0%  1              11 B
   Word           1      10.0%  4              202 B
   Word (legacy)  1      10.0%  ?              2.9 KiB
 
 Per subdirectory:
   DIRECTORY  FILES  PAGES  SIZE
   (root)     3      0+?    4.9 KiB
-  contracts  3      19     1.9 KiB
+  contracts  3      22     1.9 KiB
   invoices   2      5      643 B
-  scans      2      6      4.9 KiB
+  scans      2      7      4.9 KiB
 ```
 
 Everything runs locally. No files are uploaded anywhere, no network access, no
@@ -86,7 +86,7 @@ The binary lands in `$(go env GOPATH)/bin` (usually `~/go/bin`; on Windows
 
 ```
 $ dirstat --version
-dirstat 0.1.0
+dirstat <version> (FDS <reference version>)
 ```
 
 ## Usage
@@ -98,7 +98,8 @@ Flags:
   --json     emit JSON instead of a table (for scripting)
   --by-dir   also print a rollup per immediate subdirectory
   --hidden   include dotfiles and dot-directories (skipped by default)
-  --version  print version and exit
+  --fds-settings <file>  read a local FDS settings JSON export
+  --version  print dirstat and reference FDS versions
   -v         list files that failed page counting
 ```
 
@@ -114,16 +115,16 @@ subdirectory below it.
   "root": "/Users/you/data/sample_docs",
   "documents": 10,
   "folders": 3,
-  "pages": 30,
+  "pages": 34,
   "sheets": 3,
   "bytes": 12682,
   "filesWithUnknownPages": 1,
   "types": [
     { "type": "PDF", "files": 3, "pages": 17, "bytes": 2168 },
-    { "type": "Excel", "files": 1, "pages": 3, "sheets": 3, "bytes": 251 }
+    { "type": "Excel", "files": 1, "pages": 6, "sheets": 3, "bytes": 251 }
   ],
   "dirs": [
-    { "dir": "contracts", "files": 3, "pages": 19, "bytes": 1968 }
+    { "dir": "contracts", "files": 3, "pages": 22, "bytes": 1968 }
   ],
   "errors": []
 }
@@ -138,38 +139,35 @@ dirstat --json ~/data/sample_docs | jq .pages
 
 ## How pages are counted
 
-| Type | Extensions | Method |
-| --- | --- | --- |
-| PDF | `.pdf` | Exact count read from the PDF page tree (via [pdfcpu](https://github.com/pdfcpu/pdfcpu)). Full spec validation is deliberately skipped so imperfect-but-real PDFs still count. |
-| Word | `.docx` `.docm` | `Pages` value from the document's embedded `docProps/app.xml` metadata, as last saved by Word. |
-| PowerPoint | `.pptx` `.pptm` | `Slides` from `docProps/app.xml`; 1 slide = 1 page. |
-| Excel | `.xlsx` `.xlsm` | Worksheets counted from `xl/workbook.xml`; 1 sheet = 1 page. Sheets are also shown in their own column. |
-| TIFF | `.tif` `.tiff` | Frames counted by walking the IFD chain, so multi-page scans count correctly. |
-| Image | `.jpg` `.jpeg` `.png` `.gif` `.bmp` `.heic` `.webp` | 1 page each. |
-| Legacy Office | `.doc` `.xls` `.ppt` | Counted as documents; pages reported as **unknown** (these OLE2 formats carry no reliable page metadata). |
-| Text | `.txt` `.md` `.csv` `.xml` `.json` `.html` `.eml` ... | Counted as documents; 0 pages. |
-| Everything else | any other extension | Counted as documents, grouped as `Other (.ext)`; 0 pages. |
+Dirstat measures the logical pages produced by one FDS document ingest per
+file. Run `dirstat --version` to see the corresponding FDS release. The
+default scan uses that release's default settings.
 
-### Accuracy notes
+| Files | Counting rule |
+| --- | --- |
+| PDF, PNG, JPEG, TIFF | Count pages or frames after applying FDS's physical-length and strip-splitting rules. |
+| Excel (including legacy XLS), CSV, TSV | Count the pages of the worksheet layout. Wide sheets span column groups. Large workbooks can use text pages of 200 populated rows per sheet, and long sheets can be summarized. The sheets column counts Excel worksheets independently. |
+| Word, PowerPoint, Outlook MSG, plain text, Markdown, HTML | Lay out the document with the FDS renderer and count its pages, including slide overflow. |
+| Unsupported content | Include the file and its bytes in inventory with zero pages. |
 
-- **The pages total is never inflated by guesses.** Files whose page count
-  can't be determined (legacy Office, corrupt files) are excluded from the
-  total and reported on the "Pages unknown for N file(s)" line. In tables they
-  show as `?` (all files unknown) or `+?` (some files unknown).
-- **Corrupt or unreadable files never abort a scan.** They are tallied under
-  their type and listed with `-v`.
-- Word page counts come from metadata written at save time; a `.docx` edited
-  without being repaginated can be off by a page or two. PDF and TIFF counts
-  are exact.
-- Files are classified by extension, not content sniffing.
+Detection uses the file contents and FDS's filename rules. Unreadable files
+and files exceeding layout limits are reported as unknown and excluded from
+the page total. Use `-v` for paths and errors.
+
+To match a deployment, save its `GET /v1/settings` response as a local JSON
+file, then run `dirstat --fds-settings settings.json <folder>`. The export
+includes the extraction and graph settings that affect spreadsheet layout.
+Set `FUZZYDS_PDF_MAX_PAGES` separately if the deployment overrides it.
+The scan runs locally and reads no deployment usage or remaining quota.
+It measures layout before OCR, embedding, and storage. Those later steps can
+still fail when the file is ingested.
 
 ## Behavior details
 
 - Hidden files and directories (names starting with `.`, e.g. `.DS_Store`,
   `.git`) are skipped unless `--hidden` is passed.
 - Symlinks are not followed; only regular files are counted.
-- Page counting runs on a worker pool sized to the CPU count, so large corpora
-  scan quickly.
+- At most two files are laid out concurrently to bound scan memory.
 - Exit codes: `0` success, `1` the path doesn't exist or isn't a directory,
   `2` bad usage.
 
@@ -182,8 +180,7 @@ go build -o dirstat ./cmd/dirstat
 ```
 
 Layout: `cmd/dirstat` is the CLI (flags and rendering), `internal/scan` walks
-the tree and aggregates, `internal/pages` classifies files and counts pages
-per format. The only external dependency is pdfcpu, used for PDF parsing.
+the tree and aggregates, and the versioned `pagination` module supplies the FDS layout routines.
 
 Releases are cut by pushing a version tag (`git tag v0.2.0 && git push origin
 v0.2.0`); GitHub Actions builds the binaries for every platform with

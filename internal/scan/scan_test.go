@@ -21,12 +21,12 @@ func buildTree(t *testing.T) string {
 	root := t.TempDir()
 	files := map[string]string{
 		"a.txt":             "hello",
-		"bad.pdf":           "not a pdf",
+		"bad.pdf":           "%PDF-1.4 invalid",
 		".hidden.txt":       "x",
 		".secrets/deep.txt": "x",
 		"sub1/b.txt":        "world",
-		"sub1/nested/c.jpg": "fake image bytes",
-		"sub2/old.doc":      "legacy office",
+		"sub1/nested/c.jpg": "ordinary text despite its extension",
+		"sub2/old.doc":      "%PDF-1.4 invalid legacy filename",
 	}
 	for rel, content := range files {
 		path := filepath.Join(root, rel)
@@ -62,21 +62,21 @@ func TestRun(t *testing.T) {
 	if sum.Folders != 3 {
 		t.Errorf("folders = %d, want 3 (sub1, sub1/nested, sub2; .secrets excluded)", sum.Folders)
 	}
-	// Only c.jpg contributes a known page; bad.pdf errors and old.doc is unknown.
-	if sum.Pages != 1 {
-		t.Errorf("pages = %d, want 1", sum.Pages)
+	// Three files contain plain text. Both malformed PDFs have unknown counts.
+	if sum.Pages != 3 {
+		t.Errorf("pages = %d, want 3", sum.Pages)
 	}
 	if sum.UnknownPages != 2 {
 		t.Errorf("unknownPages = %d, want 2 (bad.pdf, old.doc)", sum.UnknownPages)
 	}
-	if len(sum.Errors) != 1 {
-		t.Errorf("errors = %v, want exactly the corrupt pdf", sum.Errors)
+	if len(sum.Errors) != 2 {
+		t.Errorf("errors = %v, want both corrupt PDFs", sum.Errors)
 	}
 
-	if ts := typeStats(sum, "Text"); ts == nil || ts.Files != 2 {
+	if ts := typeStats(sum, "Text"); ts == nil || ts.Files != 3 {
 		t.Errorf("Text stats = %+v, want 2 files", ts)
 	}
-	if ts := typeStats(sum, "PDF"); ts == nil || ts.Files != 1 || ts.UnknownPages != 1 {
+	if ts := typeStats(sum, "PDF"); ts == nil || ts.Files != 2 || ts.UnknownPages != 2 {
 		t.Errorf("PDF stats = %+v, want 1 file with unknown pages", ts)
 	}
 
@@ -87,8 +87,8 @@ func TestRun(t *testing.T) {
 	if d := dirs["(root)"]; d.Files != 2 {
 		t.Errorf("(root) files = %d, want 2", d.Files)
 	}
-	if d := dirs["sub1"]; d.Files != 2 || d.Pages != 1 {
-		t.Errorf("sub1 = %+v, want 2 files 1 page", d)
+	if d := dirs["sub1"]; d.Files != 2 || d.Pages != 2 {
+		t.Errorf("sub1 = %+v, want 2 files 2 pages", d)
 	}
 	if d := dirs["sub2"]; d.Files != 1 || d.UnknownPages != 1 {
 		t.Errorf("sub2 = %+v, want 1 file with unknown pages", d)
