@@ -5,35 +5,72 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Folder}} · Document sizing report</title>
 <style>
+@font-face { font-family: Newsreader; font-weight: 400 600; src: url('{{font "newsreader-400-600-latin"}}') format('woff2') }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 400 700; src: url('{{font "hanken-grotesk-400-700-latin"}}') format('woff2') }
+@font-face { font-family: "Space Mono"; font-weight: 400; src: url('{{font "space-mono-400-latin"}}') format('woff2') }
+:root {
+  /* Fuzzy AI Logo Set v3 palette and type roles, with Fuzzy UI surface tokens. */
+  --navy: #0a2342; --cyan: #55c8fb; --orange: #f39c12; --paper: #fbfbfa;
+  --surface: #fff; --ink: hsl(215 25% 15%); --muted: hsl(215 10% 41%);
+  --line: hsl(214 20% 90%); --soft: hsl(210 16% 95%); --cream: #fbf6e9;
+  --serif: Newsreader, Georgia, serif; --ui: "Hanken Grotesk", system-ui, sans-serif;
+  --mono: "Space Mono", ui-monospace, monospace;
+}
 * { box-sizing: border-box }
-body { margin: 0; color: #182e32; background: #f5f6f1; font: 1rem/1.5 "Inter", system-ui, sans-serif }
-main { max-width: 64rem; margin: auto; padding: 3rem clamp(1rem, 5vw, 4rem) }
-header { border-top: 4px solid #245952; padding-top: 1rem }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 1rem/1.5 var(--ui) }
+main { max-width: 66rem; margin: auto; padding: 2rem clamp(1rem, 5vw, 4rem) 3rem }
 h1, h2, p, dl, dd { margin: 0 }
-h1, .number { font-family: "Spectral", Georgia, serif; font-weight: 500 }
-h1 { font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.18; margin: .5rem 0; overflow-wrap: anywhere }
-h2 { margin: 2rem 0 .65rem; font-size: 1.18rem }
-.sub, dt { color: #415757 }
-.totals { display: flex; flex-wrap: wrap; gap: 1rem 4rem; background: #e2ede6; border-left: .25rem solid #367366; padding: 1.2rem 1.5rem; margin-top: 1.4rem }
-.number { font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.2; font-variant-numeric: lining-nums tabular-nums }
-.inventory { display: flex; flex-wrap: wrap; gap: .65rem 2rem; padding: .9rem 0; border-bottom: 1px solid #c4ceca }
-.inventory div { display: flex; gap: .45rem }
-.notice { margin-top: .8rem; color: #6c430b }
-.scroll { overflow-x: auto }
-table { width: 100%; border-collapse: collapse; font-size: .94rem }
-th, td { padding: .55rem .65rem; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid #d3dad6 }
-thead th { background: #e9eee9; font-weight: 600 }
-th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere }
+.masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding-bottom: 1rem }
+.brand { display: inline-flex; gap: .55rem; align-items: center; white-space: nowrap; font: 500 1.85rem/1 var(--serif); color: var(--navy) }
+.brand svg { width: 1.65rem; height: 2rem }
+.report-label { text-align: right; font: .75rem/1.4 var(--mono); color: var(--muted) }
+h1, h2 { color: var(--navy); font-family: var(--serif); font-weight: 500 }
+h1 { font-size: clamp(2.5rem, 6vw, 4rem); line-height: 1.08; margin: 2.25rem 0 .3rem; overflow-wrap: anywhere }
+h2 { margin: 2rem 0 .7rem; font-size: 1.8rem; line-height: 1.2 }
+.sub, dt, footer { color: var(--muted) }
+.totals { display: grid; grid-template-columns: 1.4fr 1fr; margin-top: 1.5rem; background: var(--navy); border-radius: .5rem; color: var(--surface); padding: 1.4rem 0 }
+.totals div { padding: 0 clamp(1rem, 3vw, 2rem); min-width: 0 }
+.totals div + div { border-left: 1px solid rgb(255 255 255 / .28) }
+.totals dt { color: inherit }
+.number { margin-top: .45rem; font: 400 clamp(1.7rem, 4vw, 2.8rem)/1.2 var(--mono); overflow-wrap: anywhere }
+.totals div:first-child .number { color: var(--cyan) }
+.inventory { display: flex; flex-wrap: wrap; gap: .5rem 2rem; padding: 1rem 0; border-bottom: 1px solid var(--line) }
+.inventory div { display: flex; align-items: baseline; gap: .5rem }
+.inventory dd, td { font-variant-numeric: tabular-nums }
+.inventory dd { font-weight: 600 }
+.notice { margin-top: .7rem; padding: .55rem .9rem; background: var(--cream); border-left: 3px solid var(--orange) }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface) }
+table { width: 100%; border-collapse: collapse; font-size: .95rem }
+th, td { padding: .55rem .85rem; text-align: right }
+thead th { background: var(--soft); font-size: .82rem; font-weight: 600 }
+tbody tr { border-top: 1px solid var(--line) }
+th:first-child { text-align: left; overflow-wrap: anywhere }
 tbody th { font-weight: 500 }
-details { margin-top: 1.4rem; border-top: 1px solid #c4ceca; padding-top: .8rem }
-summary { cursor: pointer; font-weight: 600 }
-pre { padding: 1rem; background: #e9eee9; overflow-x: auto; font-size: .85rem }
+td { white-space: nowrap }
+details { margin-top: 1.75rem; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface) }
+details p { margin-top: .75rem; overflow-wrap: anywhere }
+summary { color: var(--navy); cursor: pointer; font-weight: 600 }
+:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px }
+pre, code { font: .85rem/1.5 var(--mono) }
+pre { padding: 1rem; background: var(--soft); overflow-x: auto }
 li { overflow-wrap: anywhere; margin: .6rem 0 }
-footer { margin-top: 2rem; color: #415757; font-size: .88rem }
+footer { margin-top: 1.4rem; font: .75rem/1.6 var(--mono) }
+@media (max-width: 35rem) {
+  main { padding-top: 1rem }
+  table { min-width: 34rem }
+  th:first-child { min-width: 7rem }
+  .totals { grid-template-columns: 1fr; gap: 1rem; padding: 1rem }
+  .totals div { padding: 0 }
+  .totals div + div { border-left: 0; border-top: 1px solid rgb(255 255 255 / .28); padding-top: .85rem }
+}
 @media print {
   body { background: white; color: black }
   main { padding: 0; max-width: none }
+  .totals { display: flex; gap: 1.5rem; background: white; border: 1px solid var(--line); color: var(--navy) }
+  .totals div:first-child .number { color: var(--navy) }
   .scroll, pre { overflow: visible }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere }
+  th, td { padding: .35rem .5rem }
   tr, .totals { break-inside: avoid }
   h2 { break-after: avoid }
 }
@@ -41,7 +78,16 @@ footer { margin-top: 2rem; color: #415757; font-size: .88rem }
 </head>
 <body><main>
 <header>
-<p class="sub">Document sizing report</p>
+<div class="masthead">
+  <span class="brand"><svg viewBox="33.5 25.5 65 74.5" aria-hidden="true">
+    <g stroke="var(--cyan)" stroke-width="7" stroke-linecap="round" fill="none">
+      <path d="M45 90V38H86 M45 64H76"/>
+    </g>
+    <g fill="var(--cyan)"><circle cx="45" cy="38" r="8.5"/><circle cx="45" cy="64" r="7"/><circle cx="45" cy="90" r="7"/><circle cx="76" cy="64" r="7"/></g>
+    <circle cx="86" cy="38" r="9.5" fill="var(--orange)"/>
+  </svg>fuzzy ai</span>
+  <p class="report-label">Document sizing report</p>
+</div>
 <h1>{{.Folder}}</h1>
 <p class="sub">Scan completed <time datetime="{{.Date}}">{{.DisplayDate}}</time></p>
 </header>
@@ -74,4 +120,6 @@ footer { margin-top: 2rem; color: #415757; font-size: .88rem }
 {{if .LayoutVersion}}<p>Pagination module <code>{{.LayoutVersion}}</code></p>{{end}}
 </details>
 <footer>dirstat {{.Build}} · Reference FDS {{.FDS}}</footer>
-</main></body></html>
+</main>
+<template id="font-licenses">{{fontLicenses}}</template>
+</body></html>

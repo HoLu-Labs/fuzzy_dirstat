@@ -1,7 +1,8 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"io"
@@ -16,8 +17,23 @@ import (
 //go:embed report.html
 var reportSource string
 
+//go:embed fonts/*.woff2
+var reportFonts embed.FS
+
+//go:embed fonts/LICENSE.txt
+var fontLicenses string
+
+// The template names bundled fonts, so reports can travel as a single offline file.
+func reportFont(name string) (template.URL, error) {
+	data, err := reportFonts.ReadFile("fonts/" + name + ".woff2")
+	if err != nil {
+		return "", err
+	}
+	return template.URL("data:font/woff2;base64," + base64.StdEncoding.EncodeToString(data)), nil
+}
+
 var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"group": group, "size": humanBytes,
+	"group": group, "size": humanBytes, "font": reportFont, "fontLicenses": func() string { return fontLicenses },
 }).Parse(reportSource))
 
 func renderHTML(out io.Writer, sum *scan.Summary, settings pagination.Settings, verbose, hidden bool, completed time.Time) error {
