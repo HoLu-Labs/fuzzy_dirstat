@@ -28,11 +28,12 @@ func ValidateWorkers(n int) error {
 
 // Options controls a scan.
 type Options struct {
-	Workers  int // number of parallel file layouts; zero uses DefaultWorkers
-	Settings *pagination.Settings
-	Progress *Progress // optional counters for this run; supply a fresh value
-	Hidden   bool      // include dotfiles and dot-directories
-	ByDir    bool      // collect per-immediate-subdirectory rollups
+	Workers    int // number of parallel file layouts; zero uses DefaultWorkers
+	Settings   *pagination.Settings
+	Progress   *Progress // optional counters for this run; supply a fresh value
+	Hidden     bool      // include dotfiles and dot-directories
+	ByDir      bool      // collect folder rollups
+	NestedDirs bool      // include descendants and empty folders in ByDir rollups
 }
 
 // Progress tracks a single scan and may be sampled while Run is active.
@@ -60,13 +61,14 @@ type TypeStats struct {
 	UnknownPages int64  `json:"filesWithUnknownPages,omitempty"`
 }
 
-// DirStats aggregates one immediate subdirectory of the root.
+// DirStats aggregates a folder and its descendants. The root-files row counts only direct files.
 type DirStats struct {
-	Name         string `json:"dir"`
-	Files        int64  `json:"files"`
-	Pages        int64  `json:"pages"`
-	Bytes        int64  `json:"bytes"`
-	UnknownPages int64  `json:"filesWithUnknownPages,omitempty"`
+	Children     []*DirStats `json:"-"`
+	Name         string      `json:"dir"`
+	Files        int64       `json:"files"`
+	Pages        int64       `json:"pages"`
+	Bytes        int64       `json:"bytes"`
+	UnknownPages int64       `json:"filesWithUnknownPages,omitempty"`
 }
 
 // FileError records a file that could not be processed.
@@ -90,9 +92,9 @@ type Summary struct {
 }
 
 type job struct {
-	path   string
-	topDir string // immediate subdirectory of root ("" for files directly in root)
-	size   int64
+	path string
+	dir  string // relative rollup key, "." for files directly in root
+	size int64
 }
 
 type outcome struct {
@@ -198,13 +200,10 @@ func Run(root string, opts Options) (*Summary, error) {
 
 			var ds *DirStats
 			if opts.ByDir {
-				name := j.topDir
-				if name == "" {
-					name = "(root)"
-				}
+				name := j.dir
 				ds = byDir[name]
 				if ds == nil {
-					ds = &DirStats{Name: name}
+					ds = &DirStats{Name: filepath.Base(name)}
 					byDir[name] = ds
 				}
 				ds.Files++
@@ -235,6 +234,7 @@ func Run(root string, opts Options) (*Summary, error) {
 		}
 	}()
 
+	var folders []string // parent precedes children in walk order
 	walkErrs := []FileError{}
 	walkEntries(root, opts.Hidden, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -243,6 +243,10 @@ func Run(root string, opts Options) (*Summary, error) {
 		}
 		if d.IsDir() {
 			sum.Folders++
+			if opts.ByDir && opts.NestedDirs {
+				rel, _ := filepath.Rel(root, path)
+				folders = append(folders, rel)
+			}
 			return nil
 		}
 		info, err := d.Info()
@@ -250,13 +254,15 @@ func Run(root string, opts Options) (*Summary, error) {
 			walkErrs = append(walkErrs, FileError{Path: path, Err: err.Error()})
 			return nil
 		}
-		rel, _ := filepath.Rel(root, path)
-		topDir := ""
-		if i := strings.IndexByte(rel, filepath.Separator); i >= 0 {
-			topDir = rel[:i]
+		var dir string
+		if opts.ByDir {
+			rel, _ := filepath.Rel(root, path)
+			dir = filepath.Dir(rel)
+			if !opts.NestedDirs {
+				dir, _, _ = strings.Cut(dir, string(filepath.Separator))
+			}
 		}
-
-		jobs <- job{path: path, topDir: topDir, size: info.Size()}
+		jobs <- job{path: path, dir: dir, size: info.Size()}
 		return nil
 	})
 	close(jobs)
@@ -275,10 +281,47 @@ func Run(root string, opts Options) (*Summary, error) {
 		}
 		return sum.Types[i].Label < sum.Types[j].Label
 	})
-	for _, ds := range byDir {
-		sum.Dirs = append(sum.Dirs, *ds)
-	}
-	sort.Slice(sum.Dirs, func(i, j int) bool { return sum.Dirs[i].Name < sum.Dirs[j].Name })
+	sum.Dirs = folderRows(byDir, folders)
 	sort.Slice(sum.Errors, func(i, j int) bool { return sum.Errors[i].Path < sum.Errors[j].Path })
 	return sum, nil
+}
+
+// folderRows links direct counts into the HTML folder tree, then adds each
+// completed subtree to its parent once. An empty folders slice gives the
+// existing one-level CLI and JSON breakdown.
+func folderRows(byDir map[string]*DirStats, folders []string) []DirStats {
+	for _, path := range folders {
+		d := byDir[path]
+		if d == nil {
+			d = &DirStats{Name: filepath.Base(path)}
+			byDir[path] = d
+		}
+		if parent := filepath.Dir(path); parent != "." {
+			p := byDir[parent]
+			p.Children = append(p.Children, d)
+		}
+	}
+	for i := len(folders) - 1; i >= 0; i-- {
+		path := folders[i]
+		if parent := filepath.Dir(path); parent != "." {
+			p, d := byDir[parent], byDir[path]
+			p.Files += d.Files
+			p.Pages += d.Pages
+			p.Bytes += d.Bytes
+			p.UnknownPages += d.UnknownPages
+		}
+	}
+
+	var rows []DirStats
+	for path, d := range byDir {
+		if filepath.Dir(path) == "." && path != "." {
+			rows = append(rows, *d)
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	if direct := byDir["."]; direct != nil {
+		direct.Name = "(root)"
+		rows = append([]DirStats{*direct}, rows...)
+	}
+	return rows
 }

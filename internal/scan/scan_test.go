@@ -107,6 +107,44 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestNestedFolderRollups(t *testing.T) {
+	root := buildTree(t)
+	if err := os.MkdirAll(filepath.Join(root, "sub1", "nested", "empty"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub1", "nested", "bad.pdf"), []byte("%PDF-1.4 invalid"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := Run(root, Options{ByDir: true, NestedDirs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sum.Dirs) != 3 || sum.Dirs[0].Name != "(root)" || sum.Dirs[0].Files != 2 {
+		t.Fatalf("top-level rows = %+v", sum.Dirs)
+	}
+	parent := sum.Dirs[1]
+	if parent.Name != "sub1" || parent.Files != 3 || parent.Pages != 2 || parent.UnknownPages != 1 || len(parent.Children) != 1 {
+		t.Fatalf("parent = %+v", parent)
+	}
+	nested := parent.Children[0]
+	if nested.Name != "nested" || nested.Files != 2 || nested.Pages != 1 || nested.UnknownPages != 1 || parent.Bytes != nested.Bytes+int64(len("world")) {
+		t.Fatalf("nested = %+v", nested)
+	}
+	if len(nested.Children) != 1 || nested.Children[0].Name != "empty" || nested.Children[0].Files != 0 {
+		t.Fatalf("empty folder missing from %+v", nested.Children)
+	}
+	var files, pages, unknown, bytes int64
+	for _, d := range sum.Dirs {
+		files += d.Files
+		pages += d.Pages
+		unknown += d.UnknownPages
+		bytes += d.Bytes
+	}
+	if files != sum.Documents || pages != sum.Pages || unknown != sum.UnknownPages || bytes != sum.Bytes {
+		t.Fatal("top-level folder totals do not match the inventory")
+	}
+}
+
 func TestRunHidden(t *testing.T) {
 	root := buildTree(t)
 	sum, err := Run(root, Options{Hidden: true, Workers: 1})

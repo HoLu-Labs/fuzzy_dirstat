@@ -12,6 +12,7 @@ import (
 
 func TestHTMLReportSharing(t *testing.T) {
 	sum := &scan.Summary{Root: "/private/customer", Documents: 1, UnknownPages: 1,
+		Dirs:   []scan.DirStats{{Name: "Records", Children: []*scan.DirStats{{Name: "<archive>"}}}},
 		Types:  []scan.TypeStats{{Label: "Other (<tag>)", Files: 1, UnknownPages: 1}},
 		Errors: []scan.FileError{{Path: "/private/customer/secret", Err: "<bad markup>"}, {Path: "/private/unreadable", Err: "permission denied"}},
 	}
@@ -24,7 +25,7 @@ func TestHTMLReportSharing(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := b.String()
-		for _, part := range []string{"Other (&lt;tag&gt;)", "1970-01-01T00:00:00Z", "max_page_length_inches&#34;: 0", "FUZZYDS_PDF_MAX_PAGES</code>): 23", "listing entries: 1", pagination.ReferenceVersion} {
+		for _, part := range []string{"<details class=\"folder\"><summary", "&lt;archive&gt;", "<dt>Counted pages</dt>", "Other (&lt;tag&gt;)", "1970-01-01T00:00:00Z", "max_page_length_inches&#34;: 0", "PDF page limit: 23", "listing entries: 1", pagination.ReferenceVersion} {
 			if !strings.Contains(s, part) {
 				t.Errorf("missing %q", part)
 			}

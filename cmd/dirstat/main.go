@@ -23,7 +23,7 @@ func main() {
 	numWorkers := flag.Int("num-workers", scan.DefaultWorkers, "number of files to process in parallel")
 	htmlOut := flag.Bool("html", false, "emit a self-contained HTML report")
 	jsonOut := flag.Bool("json", false, "emit JSON instead of a table")
-	byDir := flag.Bool("by-dir", false, "also print a rollup per immediate subdirectory")
+	byDir := flag.Bool("by-dir", false, "include folder totals (expandable subfolders in HTML)")
 	hidden := flag.Bool("hidden", false, "include dotfiles and dot-directories")
 	verbose := flag.Bool("v", false, "list files that failed page counting")
 	profile := flag.String("fds-settings", "", "path to a local FDS settings JSON export")
@@ -68,7 +68,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(2)
 	}
-	sum, err := runScan(root, scan.Options{Workers: *numWorkers, Hidden: *hidden, ByDir: *byDir, Settings: &settings})
+	sum, err := runScan(root, scan.Options{Workers: *numWorkers, Hidden: *hidden, ByDir: *byDir, NestedDirs: *htmlOut && *byDir, Settings: &settings})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dirstat: %v\n", err)
 		os.Exit(1)

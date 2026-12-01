@@ -54,6 +54,21 @@ summary { color: var(--navy); cursor: pointer; font-weight: 600 }
 pre, code { font: .85rem/1.5 var(--mono) }
 pre { padding: 1rem; background: var(--soft); overflow-x: auto }
 li { overflow-wrap: anywhere; margin: .6rem 0 }
+.folder-help { color: var(--muted); margin-bottom: .65rem }
+.folder-tree { container-type: inline-size; min-width: 34rem; font-size: .95rem }
+.folder-tree ul { list-style: none; margin: 0; padding: 0 }
+.folder-tree li, details.folder { margin: 0; padding: 0; border: 0 }
+.folder-row { position: relative; display: grid; grid-template-columns: minmax(9rem, 1fr) 10cqw 16cqw 18cqw 14cqw; gap: .4rem; align-items: baseline; padding: .55rem .85rem; text-align: right; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums }
+.folder-row > :first-child { text-align: left }
+.folder-head { background: var(--soft); font-size: .82rem; font-weight: 600; border: 0 }
+.folder-tree ul ul { border-left: .2rem solid var(--line); padding-left: .65rem }
+.folder-tree ul ul ul ul ul ul ul { border: 0; padding-left: 0 }
+.folder-name { display: flex; gap: .4rem; align-items: baseline; overflow-wrap: anywhere }
+.folder-name::before { content: ""; flex: 0 0 .55rem }
+summary.folder-row::-webkit-details-marker { display: none }
+summary .folder-name::before { content: "▸" }
+details[open] > summary .folder-name::before { content: "▾" }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 footer { margin-top: 1.4rem; font: .75rem/1.6 var(--mono) }
 @media (max-width: 35rem) {
   main { padding-top: 1rem }
@@ -92,7 +107,7 @@ footer { margin-top: 1.4rem; font: .75rem/1.6 var(--mono) }
 <p class="sub">Scan completed <time datetime="{{.Date}}">{{.DisplayDate}}</time></p>
 </header>
 <dl class="totals">
-  <div><dt>Counted FDS pages</dt><dd class="number">{{group .Pages}}</dd></div>
+  <div><dt>Counted pages</dt><dd class="number">{{group .Pages}}</dd></div>
   <div><dt>Files with unknown page counts</dt><dd class="number">{{group .UnknownPages}}</dd></div>
 </dl>
 {{if .UnknownPages}}<p class="notice">Files with unknown page counts are excluded from the page total.</p>{{end}}
@@ -109,17 +124,25 @@ footer { margin-top: 1.4rem; font: .75rem/1.6 var(--mono) }
 <tbody>{{range .Types}}<tr><th scope="row">{{.Label}}</th><td>{{group .Files}}</td><td>{{group .Pages}}</td><td>{{group .UnknownPages}}</td>{{if $.Sheets}}<td>{{group .Sheets}}</td>{{end}}<td>{{size .Bytes}}</td></tr>{{end}}</tbody>
 </table></div>{{else}}<p>No files in the scan inventory.</p>{{end}}
 {{if .Dirs}}<h2 id="folders">By folder</h2>
-<div class="scroll"><table aria-labelledby="folders">
-<thead><tr><th>Folder</th><th>Files</th><th>Counted pages</th><th>Files with unknown pages</th><th>Size</th></tr></thead>
-<tbody>{{range .Dirs}}<tr><th scope="row">{{.Name}}</th><td>{{group .Files}}</td><td>{{group .Pages}}</td><td>{{group .UnknownPages}}</td><td>{{size .Bytes}}</td></tr>{{end}}</tbody>
-</table></div>{{end}}
+<p class="folder-help">Folder totals include their subfolders. Select a folder with an arrow to see its subfolders.</p>
+<div class="scroll"><div class="folder-tree">
+<div class="folder-row folder-head" aria-hidden="true"><span>Folder</span><span>Files</span><span>Counted pages</span><span>Files with unknown pages</span><span>Size</span></div>
+<ul>{{range .Dirs}}{{template "folder" .}}{{end}}</ul>
+</div></div>{{end}}
 {{if and .Verbose .Errors}}<h2>Scan errors</h2><ul>{{range .Errors}}<li><strong>{{.Path}}</strong><br>{{.Err}}</li>{{end}}</ul>{{end}}
 <details><summary>Page-count settings</summary>
-<p>Hidden entries {{if .Hidden}}included{{else}}excluded{{end}}. PDF page limit (<code>FUZZYDS_PDF_MAX_PAGES</code>): {{.PDFLimit}}.</p>
+<p>Hidden entries {{if .Hidden}}included{{else}}excluded{{end}}. PDF page limit: {{.PDFLimit}}.</p>
 <pre>{{.Settings}}</pre>
 {{if .LayoutVersion}}<p>Pagination module <code>{{.LayoutVersion}}</code></p>{{end}}
 </details>
-<footer>dirstat {{.Build}} · Reference FDS {{.FDS}}</footer>
+<footer>dirstat {{.Build}} · Fuzzy Data Service {{.FDS}}</footer>
 </main>
 <template id="font-licenses">{{fontLicenses}}</template>
 </body></html>
+
+{{define "folder"}}<li>
+{{if .Children}}<details class="folder"><summary class="folder-row">{{template "folderCells" .}}</summary>
+<ul>{{range .Children}}{{template "folder" .}}{{end}}</ul></details>
+{{else}}<div class="folder-row">{{template "folderCells" .}}</div>{{end}}
+</li>{{end}}
+{{define "folderCells"}}<span class="folder-name">{{.Name}}</span><span><span class="sr">Files </span>{{group .Files}}</span><span><span class="sr">Counted pages </span>{{group .Pages}}</span><span><span class="sr">Files with unknown pages </span>{{group .UnknownPages}}</span><span><span class="sr">Size </span>{{size .Bytes}}</span>{{end}}

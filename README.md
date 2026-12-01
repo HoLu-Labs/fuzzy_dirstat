@@ -102,7 +102,7 @@ dirstat [flags] <path>
 Flags:
   --html     emit a self-contained HTML report
   --json     emit JSON instead of a table (for scripting)
-  --by-dir   also print a rollup per immediate subdirectory
+  --by-dir   include folder totals (expandable subfolders in HTML)
   --hidden   include dotfiles and dot-directories (skipped by default)
   --fds-settings <file>  read a local FDS settings JSON export
   --version  print dirstat and reference FDS versions
@@ -129,9 +129,11 @@ dirstat --html --by-dir ~/Documents > /tmp/dirstat-report.html
 open /tmp/dirstat-report.html
 ```
 
-The report opens offline. It includes counted FDS pages, unknown counts, file
+The report opens offline. It includes counted pages, unknown counts, file
 types, the scan date, tool versions and effective page-count settings. Use
-`--by-dir` to include folder names and `-v` to include error paths and messages.
+`--by-dir` to explore expandable subfolders at every depth. Each folder total
+includes its descendants. The `(root)` row counts only files directly in the
+scanned folder. Use `-v` to include error paths and messages.
 
 ### JSON output
 
