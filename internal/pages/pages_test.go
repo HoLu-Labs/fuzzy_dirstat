@@ -88,7 +88,7 @@ func counter(t *testing.T) *pagination.Counter {
 func TestPDF(t *testing.T) {
 	c := counter(t)
 	for _, n := range []int{1, 3} {
-		r, err := Count(c, writePDF(t, t.TempDir(), n))
+		r, err := Count(c, writePDF(t, t.TempDir(), n), 0)
 		if err != nil || r.Pages != int64(n) || r.Label != "PDF" {
 			t.Fatalf("%+v %v", r, err)
 		}
@@ -96,7 +96,7 @@ func TestPDF(t *testing.T) {
 }
 func TestWordIgnoresStaleSavedPages(t *testing.T) {
 	path := writeZip(t, t.TempDir(), "wrong.zip", map[string]string{"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>`, "docProps/app.xml": `<Properties><Pages>99</Pages></Properties>`})
-	r, err := Count(counter(t), path)
+	r, err := Count(counter(t), path, 0)
 	if err != nil || r.Pages != 1 || r.Label != "Word" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -116,8 +116,58 @@ func TestExcelPagesAndSheets(t *testing.T) {
 	if err := w.SaveAs(path); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Count(counter(t), path)
+	r, err := Count(counter(t), path, 0)
 	if err != nil || r.Pages <= 2 || r.Sheets != 2 {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestLargeFileProbePreservesCounting(t *testing.T) {
+	dir := t.TempDir()
+	c := counter(t)
+	var paths []string
+	// A generic ZIP must be refined from its central directory even if
+	// the Office part is well beyond the signature window.
+	var archive bytes.Buffer
+	z := zip.NewWriter(&archive)
+	padding, err := z.CreateHeader(&zip.FileHeader{Name: "padding", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := padding.Write(make([]byte, 96<<10)); err != nil {
+		t.Fatal(err)
+	}
+	body, err := z.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := body.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"office.bin": archive.Bytes(),
+		"table.txt":  bytes.Repeat([]byte("first,second,third\n"), 6000),
+		"binary.txt": append([]byte("GIF89a"), make([]byte, 96<<10)...),
+		"broken.pdf": append([]byte("%PDF-1.4\n"), make([]byte, 96<<10)...),
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full, fullErr := Count(c, path, 0)
+		probed, probeErr := Count(c, path, info.Size())
+		if full != probed || fmt.Sprint(fullErr) != fmt.Sprint(probeErr) {
+			t.Errorf("%s: full (%+v, %v), probed (%+v, %v)", path, full, fullErr, probed, probeErr)
+		}
 	}
 }

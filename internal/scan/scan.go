@@ -147,7 +147,7 @@ func Run(root string, opts Options) (*Summary, error) {
 		go func() {
 			defer workers.Done()
 			for j := range jobs {
-				res, err := pages.Count(counter, j.path)
+				res, err := pages.Count(counter, j.path, j.size)
 				outcomes <- outcome{job: j, res: res, err: err}
 			}
 		}()

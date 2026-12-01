@@ -28,7 +28,7 @@ var labels = map[string]string{
 	"text/markdown": "Markdown", "text/html": "HTML", "text/plain": "Text", "text/csv": "CSV", extraction.MIMETSV: "TSV",
 }
 
-func Count(counter *pagination.Counter, path string) (r Result, err error) {
+func Count(counter *pagination.Counter, path string, size int64) (r Result, err error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	label := "Other (no ext)"
 	if ext != "" {
@@ -41,6 +41,22 @@ func Count(counter *pagination.Counter, path string) (r Result, err error) {
 			err = fmt.Errorf("page layout failed: %v", v)
 		}
 	}()
+	// Tiny files are cheaper to read once. For large files the signature
+	// often rules out document layout without reading the rest into memory.
+	if size > 64<<10 {
+		f, err := os.Open(path)
+		if err != nil {
+			return r, err
+		}
+		mime, err := detect.Probe(f, path)
+		f.Close()
+		if err != nil {
+			return r, err
+		}
+		if _, supported := labels[mime]; mime != "" && !supported {
+			return r, nil
+		}
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return r, err
